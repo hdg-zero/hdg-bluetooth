@@ -121,7 +121,7 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Connecté
     Connecté --> Attente: coupure subie
-    Connecté --> Déconnecté: déconnexion demandée
+    Connecté --> Déconnecté: déconnexion demandée, appareil éteint
     Attente --> Rappel: 1, 2, 4… 64 s
     Rappel --> Connecté: réponse
     Rappel --> Attente: échec

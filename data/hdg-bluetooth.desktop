@@ -8,5 +8,5 @@ Exec=hdg-bluetooth ui
 Icon=hdg-bluetooth
 Terminal=false
 Categories=Settings;HardwareSettings;
-Keywords=bluetooth;casque;clavier;souris;enceinte;headset;speaker;pairing;
+Keywords=casque;clavier;souris;enceinte;headset;speaker;pairing;
 StartupWMClass=hdg-bluetooth

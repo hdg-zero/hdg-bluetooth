@@ -7,7 +7,7 @@ pkgdesc='Gestionnaire Bluetooth tout-en-un : service compatible org.bluez, ligne
 arch=(x86_64 aarch64)
 url='https://github.com/hdg-zero/hdg-bluetooth'
 license=(MIT)
-depends=(dbus gcc-libs glibc hicolor-icon-theme quickshell systemd ttf-jetbrains-mono-nerd inter-font)
+depends=(dbus glibc hicolor-icon-theme inter-font libgcc qt6-declarative quickshell systemd ttf-jetbrains-mono-nerd)
 makedepends=(cargo git)
 optdepends=(
     'pipewire-audio: son et micro des casques et enceintes'

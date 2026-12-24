@@ -12,7 +12,7 @@ Les [essais de bout en bout](developpement.md#essais-de-bout-en-bout) font tourn
 | Saisie | Clavier BR/EDR et LE, voyants, batterie, reconnexion |
 | Fichiers | Envoi, réception, refus |
 | Robustesse | Contrôleur débranché puis rebranché, extinction, coupures, arrêt de PipeWire |
-| Installation | Service systemd confiné, politique D-Bus, aller-retour avec BlueZ |
+| Installation | Service systemd confiné, politique D-Bus, aller-retour avec BlueZ, commandes courantes de `bluetoothctl` |
 
 ## Ce qui n'a pas été vérifié
 
@@ -43,4 +43,4 @@ Avant de désinstaller BlueZ, le garder à côté pendant quelques jours : [reve
 
 ## Remplacer BlueZ : le compromis
 
-BlueZ connaît vingt ans d'exceptions propres à tel ou tel matériel. hdg-bluetooth repart de la norme et du noyau : le code est plus court, mais ces exceptions restent à découvrir. Le choix de garder l'API `org.bluez` limite ce risque : le démon, la ligne de commande et l'interface sont indépendants, et **la ligne de commande, l'agent et l'interface fonctionnent aussi avec le démon de BlueZ**, réinitialisation du contrôleur exceptée. En cas de problème avec un appareil, revenir à `bluetooth.service` ne fait pas perdre l'interface.
+BlueZ connaît vingt ans d'exceptions propres à tel ou tel matériel. hdg-bluetooth repart de la norme et du noyau : le code est plus court, mais ces exceptions restent à découvrir. Le choix de garder l'API `org.bluez` limite ce risque : le démon, la ligne de commande et l'interface sont indépendants, et le client s'en tient à l'API de BlueZ, réinitialisation du contrôleur exceptée. Recherche, appairage et oubli en ligne de commande sont vérifiés avec le vrai `bluetoothd` ; l'agent et l'interface passent par les mêmes appels, sans essai dédié. En cas de problème avec un appareil, revenir à `bluetooth.service` ne devrait donc pas faire perdre l'interface.
