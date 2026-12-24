@@ -206,11 +206,14 @@ async def test_agent_follows_the_daemon(daemon, client, desktop, peers):
     """Le démon redémarre : l'agent se réenregistre sans rien perdre."""
     interface = await (await desktop()).interface()
     await until(lambda: interface.state.get("running"), "état")
-    assert await daemon.stop() == 0
-    await until(lambda: not interface.state["running"] and not interface.state["devices"], "arrêt vu")
-    assert "arrêté" in await interface.ask("power", on=True)
-    fresh = await daemon.start()
-    await until(lambda: interface.state["running"] and interface.state["adapter"]["powered"], "retour vu")
+    for _ in range(3):  # l'ordre d'arrivée des signaux varie d'une fois à l'autre
+        assert await daemon.stop() == 0
+        await until(lambda: not interface.state["running"] and not interface.state["devices"], "arrêt vu")
+        assert "arrêté" in await interface.ask("power", on=True)
+        fresh = await daemon.start()
+        await until(
+            lambda: interface.state["running"] and (interface.state["adapter"] or {}).get("powered"), "retour vu"
+        )
     push = "00001105-0000-1000-8000-00805f9b34fb"
     await until(lambda: push in fresh.props(ADAPTER, "Adapter1")["UUIDs"], "réception réenregistrée")
     fresh.bus.disconnect()

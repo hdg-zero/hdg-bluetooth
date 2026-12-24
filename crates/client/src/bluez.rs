@@ -1,6 +1,8 @@
 //! Accès au démon par le bus système, et copie locale de ses objets.
 
 use anyhow::{Context, anyhow, bail};
+use futures_util::Stream;
+use ordered_stream::{JoinMultiple, OrderedStreamExt};
 use serde::Serialize;
 use std::{
     cell::RefCell,
@@ -100,8 +102,9 @@ impl Bluez {
         self.owner.borrow().is_some()
     }
 
-    /// Signaux du service, et ses arrivées et départs du bus.
-    pub async fn signals(&self) -> zbus::Result<[MessageStream; 3]> {
+    /// Signaux du service, et ses arrivées et départs du bus, dans l'ordre où le bus les a remis :
+    /// une propriété appliquée avant l'arrivée de son objet serait perdue.
+    pub async fn signals(&self) -> zbus::Result<impl Stream<Item = zbus::Result<Message>> + Unpin + use<>> {
         let rule = || MatchRule::builder().msg_type(Type::Signal);
         let rules = [
             rule().interface(OBJECT_MANAGER).build()?,
@@ -110,7 +113,8 @@ impl Bluez {
         ];
         let [objects, properties, owner] = rules;
         let stream = |rule| MessageStream::for_match_rule(rule, &self.conn, Some(256.try_into().expect("non nul")));
-        Ok([stream(objects).await?, stream(properties).await?, stream(owner).await?])
+        let streams = [stream(objects).await?, stream(properties).await?, stream(owner).await?];
+        Ok(JoinMultiple(streams.map(OrderedStreamExt::peekable)).into_stream())
     }
 
     /// Applique un signal à la copie locale. Rend le chemin de l'objet modifié.

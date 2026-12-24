@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Versions : [S
 
 ## [Non publié]
 
+### Corrigé
+
+- L'interface pouvait rester sur « éteint » après un redémarrage du démon, l'agent appliquant les signaux D-Bus dans le désordre.
+
 ## [0.1.0]
 
 Première version.

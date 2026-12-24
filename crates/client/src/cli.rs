@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::{Context, bail};
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use serde::Serialize;
 use std::{
     collections::HashSet,
@@ -288,7 +288,7 @@ async fn discover(
     limit: Duration,
     mut found: impl FnMut(&Device) -> bool,
 ) -> anyhow::Result<Option<Device>> {
-    let mut signals = stream::select_all(bluez.signals().await?);
+    let mut signals = bluez.signals().await?;
     bluez.load().await?;
     bluez.scan(true).await?;
     let deadline = Instant::now() + limit;
