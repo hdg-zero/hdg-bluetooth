@@ -10,14 +10,16 @@ use crate::{
     mgmt::{self, Mgmt},
     profiles::Profiles,
     sdp::Database,
-    sys::{notify, recovery::Handle},
+    sys::recovery::Handle,
     tasks::Tasks,
 };
 use anyhow::Context;
+use futures_util::future::join_all;
 use hdg_bluetooth_proto::{
     BdAddr,
     mgmt::{Event, INDEX_NONE, op, parse_index_list},
 };
+use sd_notify::NotifyState;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -27,7 +29,7 @@ use std::{
 };
 use tokio::{
     signal::unix::{SignalKind, signal},
-    time::{Instant, sleep},
+    time::{Instant, sleep, timeout},
 };
 use zbus::Message;
 
@@ -37,6 +39,8 @@ const PROFILE_MANAGER: &str = "org.bluez.ProfileManager1";
 /// Fonctions propres à hdg-bluetooth, absentes de BlueZ.
 pub const EXTENSION: &str = "io.github.hdg_zero.Bluetooth1";
 
+/// Attente des contrôleurs avant de se dire prêt : une puce muette ne doit pas retenir ceux qui attendent le service.
+const READY_LIMIT: Duration = Duration::from_secs(10);
 /// Temps laissé à un contrôleur pour réapparaître seul avant une réinitialisation.
 const REAPPEAR_DELAY: Duration = Duration::from_secs(6);
 /// Réinitialisations permises pendant [`RECOVERY_WINDOW`] : un matériel défectueux ne doit pas boucler.
@@ -105,14 +109,20 @@ pub async fn run(options: Options) -> anyhow::Result<()> {
     crate::listen::start(&daemon).context("ouverture des canaux L2CAP")?;
 
     let list = daemon.mgmt.global(op::READ_INDEX_LIST).await.context("liste des contrôleurs")?;
-    for index in parse_index_list(&list)? {
-        daemon.add_adapter(index);
-    }
+    let starts = join_all(parse_index_list(&list)?.into_iter().map(|index| daemon.clone().start_adapter(index)));
+    daemon.tasks.spawn(async move {
+        tokio::pin!(starts);
+        // Qui attend le service, comme `systemctl start`, trouve l'adaptateur déjà allumé.
+        let late = timeout(READY_LIMIT, &mut starts).await.is_err();
+        notify(NotifyState::Ready);
+        tracing::info!(late, "démon prêt");
+        if late {
+            starts.await;
+        }
+    });
     daemon.revive_silent_controllers();
-    notify::send("READY=1");
     let me = daemon.clone();
     daemon.tasks.spawn(async move { me.watchdog().await });
-    tracing::info!("démon prêt");
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -132,11 +142,18 @@ pub async fn run(options: Options) -> anyhow::Result<()> {
             _ = interrupt.recv() => break Ok(()),
         }
     };
-    notify::send("STOPPING=1");
+    notify(NotifyState::Stopping);
     if result.is_ok() {
         daemon.stop().await;
     }
     result
+}
+
+/// Prévient systemd. Sans effet quand le démon est lancé à la main.
+fn notify(state: NotifyState) {
+    if let Err(error) = sd_notify::notify(&[state]) {
+        tracing::warn!(%error, "systemd injoignable");
+    }
 }
 
 impl Daemon {
@@ -168,15 +185,15 @@ impl Daemon {
     async fn stop(&self) {
         self.stopping.set(true);
         let adapters = self.adapters();
-        futures_util::future::join_all(adapters.iter().map(|adapter| adapter.shutdown())).await;
+        join_all(adapters.iter().map(|adapter| adapter.shutdown())).await;
     }
 
     /// Signe de vie envoyé par la boucle principale elle-même : si elle se bloque, systemd relance le démon.
     async fn watchdog(&self) {
-        let Some(period) = notify::watchdog_period() else { return };
+        let Some(limit) = sd_notify::watchdog_enabled() else { return };
         loop {
-            notify::send("WATCHDOG=1");
-            sleep(period).await;
+            notify(NotifyState::Watchdog);
+            sleep(limit / 2).await;
         }
     }
 
@@ -195,18 +212,19 @@ impl Daemon {
     }
 
     fn add_adapter(self: &Rc<Self>, index: u16) {
+        self.spawn(self.clone().start_adapter(index));
+    }
+
+    async fn start_adapter(self: Rc<Self>, index: u16) {
         if let Some(handle) = Handle::find(index) {
             self.hardware.borrow_mut().insert(index, handle);
         }
-        let me = self.clone();
-        self.spawn(async move {
-            if let Err(error) = Adapter::start(&me, index).await {
-                tracing::error!(index, error = format!("{error:#}"), "contrôleur inutilisable");
-                if matches!(error.downcast_ref(), Some(mgmt::Error::Timeout)) {
-                    me.recover(index);
-                }
+        if let Err(error) = Adapter::start(&self, index).await {
+            tracing::error!(index, error = format!("{error:#}"), "contrôleur inutilisable");
+            if matches!(error.downcast_ref(), Some(mgmt::Error::Timeout)) {
+                self.recover(index);
             }
-        });
+        }
     }
 
     fn remove_adapter(self: &Rc<Self>, index: u16) {

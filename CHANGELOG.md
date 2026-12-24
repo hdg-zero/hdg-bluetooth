@@ -4,6 +4,10 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Versions : [S
 
 ## [Non publié]
 
+### Corrigé
+
+- `systemctl enable --now` rendait la main trop tôt : `doctor`, lancé aussitôt, annonçait à tort un adaptateur éteint et un agent arrêté. Le service et l'agent attendent maintenant d'être prêts.
+
 ## [0.1.0] - 2026-12-24
 
 Première version.

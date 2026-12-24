@@ -18,6 +18,7 @@ use desktop::Desktop;
 use futures_util::StreamExt;
 use hdg_bluetooth_proto::uuid;
 use prompts::Prompts;
+use sd_notify::NotifyState;
 use server::Clients;
 use std::{
     cell::{Cell, RefCell},
@@ -85,6 +86,9 @@ pub async fn run() -> anyhow::Result<()> {
     agent.attach().await;
     // Une demande reçue avant de connaître l'état du démon serait refusée à tort : les clients patientent sur la socket.
     spawn_local(server::accept(agent.clone(), listener));
+    if let Err(error) = sd_notify::notify(&[NotifyState::Ready]) {
+        eprintln!("systemd injoignable : {error}");
+    }
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;

@@ -16,6 +16,7 @@ hdg-bluetooth-proto = { path = "../proto" }
 anyhow.workspace = true
 futures-util.workspace = true
 libc.workspace = true
+sd-notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

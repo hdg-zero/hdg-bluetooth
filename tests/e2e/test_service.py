@@ -53,6 +53,27 @@ async def test_confined_service(installed, peers):
     client.bus.disconnect()
 
 
+async def test_ready_when_started(installed):
+    """`systemctl start` rend la main quand l'adaptateur est allumé et l'agent joignable, pas avant."""
+    user = "XDG_RUNTIME_DIR=/run/user/0"
+    socket = "/run/user/0/hdg-bluetooth.sock"
+    powered = "busctl get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered"
+    sh("systemctl start user@0")
+    try:
+        # Dans la même commande : le moindre détour laisserait à un démarrage inachevé le temps de se terminer.
+        states = [
+            sh(f"systemctl start hdg-bluetooth; {powered} 2>&1 || :"),
+            sh(f"{user} systemctl --user start hdg-bluetooth-agent; test -S {socket} && echo ouverte || :"),
+        ]
+        report = json.loads(sh(f"{user} hdg-bluetooth --json doctor || :"))
+    finally:
+        subprocess.run(f"{user} systemctl --user stop hdg-bluetooth-agent", shell=True, capture_output=True)
+        sh("systemctl stop user@0")
+    assert states == ["b true", "ouverte"]
+    checks = {check["name"]: check["verdict"] for check in report}
+    assert checks["Adaptateur"] == checks["Agent de session"] == "ok"
+
+
 async def test_bluetoothctl(installed, peers):
     """L'outil de BlueZ commande notre démon."""
     sh("systemctl start hdg-bluetooth")
