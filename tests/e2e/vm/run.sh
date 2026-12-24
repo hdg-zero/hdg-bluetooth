@@ -18,6 +18,7 @@ limit="${VM_TIMEOUT:-900}"
 mkdir -p "$out"
 rm -f "$out/status"
 printf '%s\n' "$*" >"$out/command"
+echo "$((limit - 60))" >"$out/limit"
 
 kernel="$(basename "$(find "$rootfs/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)")"
 modules="$rootfs/usr/lib/modules/$kernel"
@@ -46,6 +47,7 @@ accel=(-accel "tcg,thread=multi" -cpu max)
 if [ -w /dev/kvm ]; then
     accel=(-accel kvm -cpu host)
 fi
+echo "Accélération : ${accel[1]}"
 
 timeout --foreground "$limit" qemu-system-x86_64 "${accel[@]}" \
     -m "$memory" -smp "$cpus" -nographic -no-reboot -nodefaults -serial stdio \

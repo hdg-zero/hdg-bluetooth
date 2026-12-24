@@ -204,12 +204,14 @@ pub fn encode_endpoints(endpoints: &[Endpoint]) -> Vec<u8> {
 
 #[must_use]
 pub fn parse_endpoints(data: &[u8]) -> Vec<Endpoint> {
-    data.chunks_exact(2)
-        .map(|c| Endpoint {
-            seid: c[0] >> 2,
-            in_use: c[0] & 0x02 != 0,
-            audio: c[1] >> 4 == 0,
-            role: if c[1] & 0x08 != 0 { Role::Sink } else { Role::Source },
+    let (entries, _) = data.as_chunks();
+    entries
+        .iter()
+        .map(|&[seid, media]| Endpoint {
+            seid: seid >> 2,
+            in_use: seid & 0x02 != 0,
+            audio: media >> 4 == 0,
+            role: if media & 0x08 != 0 { Role::Sink } else { Role::Source },
         })
         .filter(|e| (1..=0x3E).contains(&e.seid))
         .collect()

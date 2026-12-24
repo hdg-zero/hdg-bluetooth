@@ -75,7 +75,7 @@ impl Header {
                 let data = r.bytes(len)?;
                 Ok(match id {
                     0x01 => {
-                        let units = data.chunks_exact(2).map(|c| u16::from_be_bytes([c[0], c[1]]));
+                        let units = data.as_chunks().0.iter().copied().map(u16::from_be_bytes);
                         let units: Vec<u16> = units.take_while(|u| *u != 0).collect();
                         Self::Name(String::from_utf16_lossy(&units))
                     }

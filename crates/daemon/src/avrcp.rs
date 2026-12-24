@@ -254,11 +254,8 @@ impl Session {
                 Ok((Ctype::Stable, [vec![3, events.len() as u8], events].concat()))
             }
             (pdu::GET_ELEMENT_ATTRIBUTES, [_, _, _, _, _, _, _, _, count, ids @ ..]) => {
-                let ids: Vec<u32> = ids
-                    .chunks_exact(4)
-                    .take((*count).into())
-                    .map(|c| u32::from_be_bytes([c[0], c[1], c[2], c[3]]))
-                    .collect();
+                let ids = ids.as_chunks().0.iter().take((*count).into()).copied();
+                let ids: Vec<u32> = ids.map(u32::from_be_bytes).collect();
                 Ok((Ctype::Stable, self.attributes(&ids)))
             }
             (pdu::GET_PLAY_STATUS, _) => {
