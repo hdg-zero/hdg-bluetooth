@@ -78,14 +78,17 @@ class Air:
 
     def __init__(self):
         self.dir = Path(tempfile.mkdtemp(prefix="air"))
-        self.log = open(OUT / "btvirt.log", "w")
+        self.log = open(OUT / "btvirt.log", "a")
+        self.socket = self.dir / "bt-server-bredrle"
+        self.start()
+
+    def start(self):
         # btvirt écrit sans précaution vers les appareils qui viennent de s'éteindre : comme Python, il doit
         # ignorer SIGPIPE, que `restore_signals` lui rendrait.
         self.process = subprocess.Popen(
             ["btvirt", "-l1", f"-s{self.dir}"],
             stdout=self.log, stderr=subprocess.STDOUT, restore_signals=False,
         )
-        self.socket = self.dir / "bt-server-bredrle"
         deadline = time.monotonic() + PATIENCE
         while not (self.socket.exists() and Path("/sys/class/bluetooth/hci0").exists()):
             assert time.monotonic() < deadline, "btvirt n'a pas démarré"
@@ -93,8 +96,13 @@ class Air:
 
     def close(self):
         assert self.process.poll() is None, f"btvirt s'est arrêté : {self.process.returncode}"
+        self.unplug()
+
+    def unplug(self):
+        """Fait disparaître hci0, comme une clé USB qu'on retire."""
         self.process.terminate()
         self.process.wait()
+        self.socket.unlink(missing_ok=True)
 
 
 class Client:
@@ -189,8 +197,9 @@ class Client:
 class Daemon:
     """Démon sous test, avec son dossier d'état."""
 
-    def __init__(self, *options: str, state: Path | None = None):
-        self.state = state or Path(tempfile.mkdtemp(prefix="hdg-state"))
+    def __init__(self, *options: str, imports: str = "/nonexistent"):
+        self.state = Path(tempfile.mkdtemp(prefix="hdg-state"))
+        self.imports = imports
         self.options = options
         self.process: asyncio.subprocess.Process | None = None
 
@@ -198,7 +207,7 @@ class Daemon:
         with open(OUT / "daemon.log", "a") as log:
             environment = {**os.environ, "RUST_LOG": "debug", "RUST_BACKTRACE": "1"}
             self.process = await asyncio.create_subprocess_exec(
-                DAEMON, "--state-dir", str(self.state), "--import-dir", "/nonexistent", *self.options,
+                DAEMON, "--state-dir", str(self.state), "--import-dir", self.imports, *self.options,
                 stdout=log, stderr=log, env=environment,
             )
         client = await Client.connect()

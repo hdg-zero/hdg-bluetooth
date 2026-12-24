@@ -49,6 +49,8 @@ pub struct Adapter {
     pub endpoints: Endpoints,
     /// Les changements d'état de l'adaptateur se font un par un.
     changes: Mutex<()>,
+    /// L'extinction est en cours : les appareils partent parce qu'on les coupe, pas parce qu'ils le veulent.
+    pub closing: Cell<bool>,
     /// Une passe de [`policy::services_added`] est prévue.
     pub completing: Cell<bool>,
     pub tasks: Tasks,
@@ -77,6 +79,7 @@ impl Adapter {
             discovery: Discovery::default(),
             endpoints: Endpoints::default(),
             changes: Mutex::default(),
+            closing: Cell::default(),
             completing: Cell::default(),
             tasks: Tasks::default(),
         });
@@ -164,8 +167,17 @@ impl Adapter {
 
     /// Commande dont l'échec est sans gravité.
     async fn try_command(&self, opcode: u16, params: &[u8]) {
-        if let Err(error) = self.command(opcode, params).await {
-            tracing::warn!(index = self.index, opcode = format!("{opcode:#06x}"), %error, "commande refusée");
+        /// Le noyau refuse certains réglages tant qu'il en applique un autre.
+        const BUSY_DELAY: Duration = Duration::from_millis(200);
+        for attempt in 1.. {
+            match self.command(opcode, params).await {
+                Err(error) if error.is(Status::BUSY) && attempt < 10 => sleep(BUSY_DELAY).await,
+                Err(error) => {
+                    let opcode = format!("{opcode:#06x}");
+                    return tracing::warn!(index = self.index, opcode, %error, "commande refusée");
+                }
+                Ok(_) => return,
+            }
         }
     }
 
@@ -271,7 +283,9 @@ impl Adapter {
         if self.powered() == on {
             return Ok(());
         }
+        self.closing.set(!on);
         let result = self.set(op::SET_POWERED, &[on.into()]).await;
+        self.closing.set(false);
         match result {
             Err(error) if on && error.is(Status::RFKILLED) => {
                 match rfkill::unblock(self.index) {
@@ -320,6 +334,8 @@ impl Adapter {
         self.daemon.bus.set(&self.path, INTERFACE, "UUIDs", self.daemon.sdp.uuids());
         let Some(me) = self.daemon.adapter(self.index) else { return };
         self.tasks.spawn(async move {
+            // Chacun son tour : un retrait suivi d'un ajout doit atteindre le noyau dans cet ordre.
+            let _turn = me.changes.lock().await;
             let opcode = if hint.is_some() { op::ADD_UUID } else { op::REMOVE_UUID };
             me.try_command(opcode, &param::uuid(uuid, hint)).await;
         });
@@ -410,6 +426,7 @@ impl Adapter {
     pub async fn shutdown(&self) {
         if self.powered() {
             let limit = Duration::from_secs(5);
+            self.closing.set(true);
             let _ = self.daemon.mgmt.call_within(limit, self.index, op::SET_POWERED, &[0]).await;
         }
     }

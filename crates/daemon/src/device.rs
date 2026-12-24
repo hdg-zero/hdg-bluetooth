@@ -61,6 +61,15 @@ pub struct Sessions {
     pub hogp: RefCell<Vec<gatt::Input>>,
 }
 
+impl Sessions {
+    fn any(&self) -> bool {
+        self.audio.borrow().is_some()
+            || self.remote.borrow().is_some()
+            || self.hid.borrow().is_some()
+            || self.gatt.borrow().is_some()
+    }
+}
+
 pub struct Device {
     pub adapter: Rc<Adapter>,
     pub path: String,
@@ -355,13 +364,17 @@ impl Device {
 
     pub fn on_disconnected(self: &Rc<Self>, kind: AddrType, reason: DisconnectReason) {
         tracing::info!(addr = %self.addr(), ?kind, ?reason, "déconnecté");
+        // Il est parti pendant l'ouverture de ses services : poursuivre le rappellerait aussitôt.
+        if reason == DisconnectReason::Remote && self.sessions.any() {
+            self.cancel.notify_waiters();
+        }
         self.close_sessions(kind.into());
         self.set_link(kind.into(), false);
         if !self.connected() {
             self.set_resolved(false);
             self.end_pairing();
             // L'appareil ou l'utilisateur est parti de lui-même : ne pas insister.
-            if reason == DisconnectReason::Remote && !self.adapter.daemon.is_stopping() {
+            if reason == DisconnectReason::Remote && !self.adapter.closing.get() {
                 self.set_reconnect(false);
             }
         }

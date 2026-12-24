@@ -70,12 +70,13 @@ impl Device {
 
     async fn connect_bredr(self: &Rc<Self>) -> Result<()> {
         let _pause = self.adapter.pause_discovery().await;
-        if self.record.borrow().rfcomm.is_none() {
+        let known = self.record.borrow().rfcomm.is_some();
+        if !known {
             self.browse().await?;
         }
         match self.open_services().await {
             // Les services ont pu changer de canal depuis la dernière lecture, après une mise à jour par exemple.
-            Err(error) if self.is_up(Bearer::BrEdr) => {
+            Err(error) if known && self.is_up(Bearer::BrEdr) => {
                 tracing::debug!(addr = %self.addr(), %error, "nouvelle lecture des services");
                 self.browse().await?;
                 self.open_services().await

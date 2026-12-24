@@ -156,10 +156,6 @@ impl Daemon {
         self.adapters.borrow_mut().insert(adapter.index, adapter);
     }
 
-    pub fn is_stopping(&self) -> bool {
-        self.stopping.get()
-    }
-
     pub fn spawn(&self, task: impl Future<Output = ()> + 'static) {
         self.tasks.spawn(task);
     }
