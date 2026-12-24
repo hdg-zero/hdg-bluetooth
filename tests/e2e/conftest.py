@@ -1,9 +1,13 @@
 import asyncio
 import inspect
+import sys
+from pathlib import Path
 
 import pytest
 
 import bench
+
+sys.path.append(str(Path(__file__).parent.parent / "ui"))
 
 
 @pytest.fixture(scope="session")

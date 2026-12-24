@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 
+import demo_agent
 import pytest
 from bench import ADAPTER, Headset, Phone, until
 from dbus_fast.aio import MessageBus
@@ -143,6 +144,20 @@ async def test_pairing_question_in_the_interface(client, desktop, peers):
     # Un téléphone sans service à ouvrir est appairé sans rester connecté.
     assert client.props(path)["Paired"]
     await until(lambda: not interface.state["prompt"], "question refermée")
+
+
+async def test_demo_matches_the_agent(client, desktop, peers):
+    """L'agent factice, qui sert à développer l'interface, a la même forme que le vrai."""
+    interface = await (await desktop()).interface()
+    phone = await peers(Phone)
+    path = await client.discover(phone.address)
+    interface.send("pair", device=path)
+    await until(lambda: interface.state.get("prompt"), "question")
+    demo = demo_agent.scene("confirm")
+    assert interface.state.keys() == demo.keys()
+    for part in ("adapter", "prompt"):
+        assert interface.state[part].keys() == demo[part].keys()
+    assert interface.state["devices"][0].keys() == demo["devices"][0].keys()
 
 
 async def test_scan_stops_with_the_interface(client, desktop):

@@ -1,0 +1,10 @@
+UiText 1.0 UiText.qml
+Glyph 1.0 Glyph.qml
+GlassRim 1.0 GlassRim.qml
+GlassSwitch 1.0 GlassSwitch.qml
+SelectionLens 1.0 SelectionLens.qml
+PillButton 1.0 PillButton.qml
+IconButton 1.0 IconButton.qml
+SettingRow 1.0 SettingRow.qml
+Spinner 1.0 Spinner.qml
+Notice 1.0 Notice.qml

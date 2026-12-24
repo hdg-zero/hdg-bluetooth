@@ -1,0 +1,5 @@
+DeviceList 1.0 DeviceList.qml
+DeviceRow 1.0 DeviceRow.qml
+DevicePage 1.0 DevicePage.qml
+PromptCard 1.0 PromptCard.qml
+TransferCard 1.0 TransferCard.qml
