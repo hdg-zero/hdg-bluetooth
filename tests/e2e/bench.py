@@ -15,8 +15,14 @@ import tempfile
 import time
 from pathlib import Path
 
-from bumble import a2dp, avc, avdtp, avrcp, hci, hfp, hid, rfcomm
-from bumble.core import AdvertisingData, PhysicalTransport
+from bumble import a2dp, avc, avdtp, avrcp, hci, hfp, hid, rfcomm, sdp
+from bumble.core import (
+    BT_HIDP_PROTOCOL_ID,
+    BT_HUMAN_INTERFACE_DEVICE_SERVICE,
+    BT_L2CAP_PROTOCOL_ID,
+    AdvertisingData,
+    PhysicalTransport,
+)
 from bumble.device import Device, DeviceConfiguration
 from bumble.gatt import (
     GATT_BATTERY_LEVEL_CHARACTERISTIC,
@@ -44,7 +50,7 @@ PROPERTIES = "org.freedesktop.DBus.Properties"
 DAEMON = os.environ.get("HDG_DAEMON", "/work/target/debug/hdg-bluetoothd")
 OUT = Path(os.environ.get("HDG_OUT", "/out"))
 # Sous émulation, sans KVM, tout est dix fois plus lent.
-PATIENCE = 60
+PATIENCE = 25
 
 
 class BusError(Exception):
@@ -73,8 +79,11 @@ class Air:
     def __init__(self):
         self.dir = Path(tempfile.mkdtemp(prefix="air"))
         self.log = open(OUT / "btvirt.log", "w")
+        # btvirt écrit sans précaution vers les appareils qui viennent de s'éteindre : comme Python, il doit
+        # ignorer SIGPIPE, que `restore_signals` lui rendrait.
         self.process = subprocess.Popen(
-            ["btvirt", "-l1", f"-s{self.dir}"], stdout=self.log, stderr=subprocess.STDOUT
+            ["btvirt", "-l1", f"-s{self.dir}"],
+            stdout=self.log, stderr=subprocess.STDOUT, restore_signals=False,
         )
         self.socket = self.dir / "bt-server-bredrle"
         deadline = time.monotonic() + PATIENCE
@@ -83,6 +92,7 @@ class Air:
             time.sleep(0.1)
 
     def close(self):
+        assert self.process.poll() is None, f"btvirt s'est arrêté : {self.process.returncode}"
         self.process.terminate()
         self.process.wait()
 
@@ -413,6 +423,45 @@ class Headset(Peer):
             await self.remote.send_key_event(key, pressed)
 
 
+# Huit touches mortes, un octet réservé, six touches et cinq voyants, sous l'identifiant 1.
+KEYBOARD_REPORT_MAP = bytes.fromhex(
+    "05010906a1018501"
+    "050719e029e715002501750195088102"
+    "950175088101"
+    "95067508150025650507190029658100"
+    "95057501150025010508190129059102"
+    "950175039101"
+    "c0"
+)
+
+
+def hid_record(handle: int) -> list[sdp.ServiceAttribute]:
+    """Déclaration SDP d'un clavier, réduite à ce que la norme impose et au démarrage par le clavier."""
+    element, number, flag = sdp.DataElement, sdp.DataElement.unsigned_integer_16, sdp.DataElement.boolean
+    sequence, uuid = element.sequence, element.uuid
+
+    def protocols(psm):
+        return sequence([sequence([uuid(BT_L2CAP_PROTOCOL_ID), number(psm)]), sequence([uuid(BT_HIDP_PROTOCOL_ID)])])
+
+    attributes = {
+        sdp.SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID: element.unsigned_integer_32(handle),
+        sdp.SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID: sequence([uuid(BT_HUMAN_INTERFACE_DEVICE_SERVICE)]),
+        sdp.SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID: protocols(hid.HID_CONTROL_PSM),
+        sdp.SDP_BROWSE_GROUP_LIST_ATTRIBUTE_ID: sequence([uuid(sdp.SDP_PUBLIC_BROWSE_ROOT)]),
+        sdp.SDP_ADDITIONAL_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID: sequence([protocols(hid.HID_INTERRUPT_PSM)]),
+        0x0201: number(0x0111),  # version de l'analyseur
+        0x0202: element.unsigned_integer_8(0x40),  # clavier
+        0x0203: element.unsigned_integer_8(0),
+        0x0204: flag(True),  # câble virtuel
+        0x0205: flag(True),  # se reconnecte seul
+        0x0206: sequence([
+            sequence([element.unsigned_integer_8(0x22), element.text_string(KEYBOARD_REPORT_MAP)])
+        ]),
+        0x020E: flag(True),  # protocole de démarrage
+    }
+    return [sdp.ServiceAttribute(name, value) for name, value in attributes.items()]
+
+
 class Keyboard(Peer):
     """Clavier BR/EDR."""
 
@@ -421,25 +470,12 @@ class Keyboard(Peer):
 
     def prepare(self):
         self.hid = hid.Device(self.device)
-        record = hid.DeviceSdpRecord(service_record_handle=0x10002, report_map=hid.DEFAULT_REPORT_MAP)
-        self.device.sdp_service_records = {0x10002: record.to_service_attributes()}
+        self.device.sdp_service_records = {0x10002: hid_record(0x10002)}
 
     def type(self, usage: int):
         """Enfonce puis relâche une touche, désignée par son code HID."""
-        self.hid.send_interrupt_data(bytes([1, 0, 0, usage, 0, 0, 0, 0, 0]))
-        self.hid.send_interrupt_data(bytes([1, 0, 0, 0, 0, 0, 0, 0, 0]))
-
-
-# Huit touches mortes, un octet réservé, six touches et cinq voyants, sous l'identifiant 1.
-LE_KEYBOARD_REPORT_MAP = bytes.fromhex(
-    "05010906a1018501"
-    "050719e029e71500250175019508" "8102"
-    "95017508" "8101"
-    "95067508150025940507190029948100"
-    "95057501050819012905" "9102"
-    "95017503" "9101"
-    "c0"
-)
+        self.hid.send_data(bytes([1, 0, 0, usage, 0, 0, 0, 0, 0]))
+        self.hid.send_data(bytes([1, 0, 0, 0, 0, 0, 0, 0, 0]))
 
 
 class LeKeyboard(Peer):
@@ -479,7 +515,7 @@ class LeKeyboard(Peer):
         self.device.add_services([
             Service(GATT_HUMAN_INTERFACE_DEVICE_SERVICE, [
                 Characteristic(GATT_HID_INFORMATION_CHARACTERISTIC, read, protected, bytes([0x11, 1, 0, 3])),
-                Characteristic(GATT_REPORT_MAP_CHARACTERISTIC, read, protected, LE_KEYBOARD_REPORT_MAP),
+                Characteristic(GATT_REPORT_MAP_CHARACTERISTIC, read, protected, KEYBOARD_REPORT_MAP),
                 self.input, output,
             ]),
             Service(GATT_BATTERY_SERVICE, [self.battery]),

@@ -33,7 +33,7 @@ def mark(request, loop):
         log.write(f"\n===== {request.node.name} =====\n")
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture
 def air():
     air = bench.Air()
     yield air

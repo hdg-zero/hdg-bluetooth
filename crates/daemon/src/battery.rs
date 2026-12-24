@@ -77,13 +77,11 @@ impl Providers {
                 for (path, interfaces) in objects {
                     self.added(daemon, &target, path, &interfaces);
                 }
-                Ok(())
             }
-            Err(error) => {
-                let _ = self.remove(daemon, |t| *t == target);
-                Err(failed(error))
-            }
+            // PipeWire n'expose pas de liste : il annonce ses batteries par signaux.
+            Err(error) => tracing::debug!(client = target.owner, %error, "fournisseur de batterie sans liste"),
         }
+        Ok(())
     }
 
     fn on_signal(&self, daemon: &Daemon, owner: &Target, message: &Message) {
