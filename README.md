@@ -6,12 +6,13 @@
 
 **Le Bluetooth d'Arch Linux en un seul paquet : le service, la ligne de commande et l'interface.**
 
-[![Arch Linux](https://img.shields.io/badge/Arch_Linux-x86__64-8297a6?style=flat-square&logo=archlinux&logoColor=white)](https://archlinux.org)
-[![Rust](https://img.shields.io/badge/Rust-2024-8297a6?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Quickshell](https://img.shields.io/badge/Quickshell-0.3.2%2B-8297a6?style=flat-square&logo=qt&logoColor=white)](https://quickshell.org)
-[![CI](https://img.shields.io/github/actions/workflow/status/hdg-zero/hdg-bluetooth/ci.yml?branch=main&style=flat-square&label=CI&color=8297a6)](https://github.com/hdg-zero/hdg-bluetooth/actions/workflows/ci.yml)
-[![Bout en bout](https://img.shields.io/github/actions/workflow/status/hdg-zero/hdg-bluetooth/e2e.yml?branch=main&style=flat-square&label=bout%20en%20bout&color=8297a6)](https://github.com/hdg-zero/hdg-bluetooth/actions/workflows/e2e.yml)
-[![Licence MIT](https://img.shields.io/badge/licence-MIT-8297a6?style=flat-square)](LICENSE)
+[![Version](https://img.shields.io/github/v/release/hdg-zero/hdg-bluetooth?style=flat-square&labelColor=000000&label=version&color=8297a6)](https://github.com/hdg-zero/hdg-bluetooth/releases/latest)
+[![Arch Linux](https://img.shields.io/badge/Arch_Linux-x86__64-8297a6?style=flat-square&labelColor=000000&logo=archlinux&logoColor=white)](https://archlinux.org)
+[![Rust](https://img.shields.io/badge/Rust-2024-8297a6?style=flat-square&labelColor=000000&logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Quickshell](https://img.shields.io/badge/Quickshell-0.3.2%2B-8297a6?style=flat-square&labelColor=000000&logo=qt&logoColor=white)](https://quickshell.org)
+[![CI](https://img.shields.io/github/actions/workflow/status/hdg-zero/hdg-bluetooth/ci.yml?branch=main&style=flat-square&labelColor=000000&label=CI&color=8297a6)](https://github.com/hdg-zero/hdg-bluetooth/actions/workflows/ci.yml)
+[![Bout en bout](https://img.shields.io/github/actions/workflow/status/hdg-zero/hdg-bluetooth/e2e.yml?branch=main&style=flat-square&labelColor=000000&label=bout%20en%20bout&color=8297a6)](https://github.com/hdg-zero/hdg-bluetooth/actions/workflows/e2e.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-8297a6?style=flat-square&labelColor=000000)](LICENSE)
 
 [Installation](#installation) · [Utilisation](#utilisation) · [Documentation interactive](https://hdg-zero.github.io/hdg-bluetooth/) · [Limites](docs/limites.md)
 
@@ -40,6 +41,15 @@ hdg-bluetooth remplace `bluetoothd` **et** l'application de gestion (Overskride,
 - **`hdg-bluetooth doctor`** : dit ce qui empêche le Bluetooth de fonctionner, avec la commande qui le corrige.
 
 ## Installation
+
+Télécharger le paquet de la [dernière version](https://github.com/hdg-zero/hdg-bluetooth/releases/latest), puis :
+
+```bash
+gh attestation verify hdg-bluetooth-*.pkg.tar.zst --repo hdg-zero/hdg-bluetooth   # facultatif : prouve son origine
+sudo pacman -U hdg-bluetooth-*.pkg.tar.zst
+```
+
+Ou le construire depuis les sources :
 
 ```bash
 git clone https://github.com/hdg-zero/hdg-bluetooth.git

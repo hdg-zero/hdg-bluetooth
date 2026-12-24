@@ -69,7 +69,7 @@ Un nouvel envoi annule le contrôle précédent de la même branche. Les dépend
 
 1. Mettre à jour `version` dans `Cargo.toml`, `pkgver` dans `packaging/PKGBUILD` et `CHANGELOG.md`.
 2. `cargo check` pour actualiser `Cargo.lock`, puis valider.
-3. `git tag v0.2.0 && git push origin v0.2.0`.
+3. Une fois `main` à jour et ses contrôles au vert : `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 Le flux refuse une étiquette qui ne correspond pas aux deux versions.
 

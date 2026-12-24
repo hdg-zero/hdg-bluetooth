@@ -4,16 +4,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Versions : [S
 
 ## [Non publié]
 
-### Modifié
-
-- Icône et interface alignées sur hdg-disk : fond noir opaque, cartes à bord fin, trait d'accent sur l'élément actif, jauges de batterie. `HDG_BLUETOOTH_GLASS=1` remplace `HDG_BLUETOOTH_OPAQUE=1` : le fond translucide devient l'option.
-
-### Corrigé
-
-- L'interface pouvait rester sur « éteint » après un redémarrage du démon, l'agent appliquant les signaux D-Bus dans le désordre.
-- Au clavier, les flèches s'arrêtaient sur les titres de la liste au lieu de passer à l'appareil suivant.
-
-## [0.1.0]
+## [0.1.0] - 2026-12-24
 
 Première version.
 
@@ -26,7 +17,7 @@ Première version.
 - Reconnexion automatique, et réinitialisation d'un contrôleur qui ne répond plus.
 - Ligne de commande `hdg-bluetooth`, avec sortie JSON, complétions et diagnostic (`doctor`).
 - Agent de session : questions d'appairage, envoi et réception de fichiers, notifications, batterie faible.
-- Interface graphique Quickshell.
+- Interface graphique Quickshell, dans le style de hdg-disk.
 - Services systemd confinés, politique D-Bus et paquet Arch.
 - Essais de bout en bout dans une machine virtuelle, avec contrôleur et appareils simulés.
 
