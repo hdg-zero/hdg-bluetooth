@@ -22,8 +22,6 @@ unpack)
     archive="${2:?archive}" folder="${3:?dossier}"
     mkdir -p "$folder"
     tar --zstd -xpf "$archive" -C "$folder" --numeric-owner
-    # Docker exporte ces fichiers vides : systemd les remplit au démarrage.
-    : >"$folder/etc/machine-id"
     ;;
 *)
     sed -n '2,6s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
