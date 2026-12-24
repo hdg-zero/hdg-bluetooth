@@ -18,28 +18,17 @@ ColumnLayout {
 
     spacing: Theme.spacingMd
 
-    Rectangle {
+    Glyph {
         Layout.alignment: Qt.AlignHCenter
-        implicitWidth: 88
-        implicitHeight: 88
-        radius: 44
-        color: Theme.fillSubtle
-
-        Glyph {
-            anchors.centerIn: parent
-            text: root.glyph
-            size: 38
-        }
-        GlassRim {
-            anchors.fill: parent
-            radius: 44
-        }
+        text: root.glyph
+        size: 34
+        color: Theme.textMuted
     }
     UiText {
         Layout.fillWidth: true
         horizontalAlignment: Text.AlignHCenter
         text: root.title
-        font.pixelSize: Theme.fontSizeLarge
+        font.pixelSize: Theme.fontSizeMedium
         font.weight: Font.DemiBold
         wrapMode: Text.Wrap
     }
@@ -59,10 +48,10 @@ ColumnLayout {
         Layout.maximumWidth: root.width
         implicitWidth: command.implicitWidth + 2 * Theme.spacingMd
         implicitHeight: command.implicitHeight + 2 * Theme.spacingSm
-        radius: Theme.radiusSmall
-        color: Theme.fillSubtle
+        radius: Theme.radiusControl
+        color: Theme.field
         border.width: 1
-        border.color: Theme.fillSubtleEdge
+        border.color: Theme.borderSubtle
 
         TextEdit {
             id: command
@@ -79,7 +68,7 @@ ColumnLayout {
             font.pixelSize: Theme.fontSizeTiny
         }
     }
-    PillButton {
+    ActionButton {
         visible: root.action !== ""
         Layout.alignment: Qt.AlignHCenter
         primary: true

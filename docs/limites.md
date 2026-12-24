@@ -24,7 +24,7 @@ Les [essais de bout en bout](developpement.md#essais-de-bout-en-bout) font tourn
 - la voix des appels sur la liaison SCO : seule la signalisation a été éprouvée ;
 - les codecs AAC, aptX et LDAC avec de vrais casques, qui s'écartent parfois de la norme ;
 - les manettes, les souris et les claviers du commerce ;
-- dans l'interface : le flou de Hyprland, le sélecteur de fichiers et le glisser-déposer.
+- dans l'interface : le fond translucide sous Hyprland, le sélecteur de fichiers et le glisser-déposer.
 
 Avant de désinstaller BlueZ, le garder à côté pendant quelques jours : [revenir en arrière](../README.md#revenir-à-bluez) tient en deux commandes.
 

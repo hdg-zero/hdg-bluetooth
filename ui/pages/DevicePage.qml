@@ -36,20 +36,9 @@ Item {
         closed();
     }
 
-    IconButton {
-        id: back
-        x: Theme.spacingLg
-        y: Theme.spacingLg
-        z: 1
-        glyph: Glyphs.back
-        text: qsTr("Retour")
-        onClicked: root.closed()
-    }
-
     Flickable {
         id: view
         anchors.fill: parent
-        anchors.topMargin: Theme.spacingLg
         contentHeight: column.implicitHeight + 2 * Theme.spacingXl
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -58,37 +47,25 @@ Item {
         ColumnLayout {
             id: column
             x: Theme.spacingXl
+            y: Theme.spacingXl
             width: view.width - 2 * Theme.spacingXl
             spacing: Theme.spacingLg
 
             // --- Identité --------------------------------------------------------------
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: Theme.spacingSm
-                implicitWidth: 96
-                implicitHeight: 96
-                radius: 48
-                color: Theme.fillSubtle
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingMd
 
-                SelectionLens {
-                    anchors.fill: parent
-                    shown: root.device?.connected ?? false
+                IconButton {
+                    glyph: Glyphs.back
+                    text: qsTr("Retour")
+                    onClicked: root.closed()
                 }
                 Glyph {
-                    anchors.centerIn: parent
-                    size: 42
+                    size: 24
                     text: Glyphs.kinds[root.device?.kind ?? "other"]
                     color: root.device?.connected ? Theme.accent : Theme.textSecondary
                 }
-                GlassRim {
-                    anchors.fill: parent
-                    radius: 48
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 2
 
                 // Le nom se modifie sur place.
                 TextField {
@@ -97,13 +74,13 @@ Item {
                     enabled: root.device?.paired ?? false
                     text: root.device?.name ?? ""
                     maximumLength: 80
-                    horizontalAlignment: TextInput.AlignHCenter
+                    leftPadding: Theme.spacingXs
                     color: Theme.textPrimary
                     selectionColor: Theme.accent
                     selectedTextColor: Theme.accentInk
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fontSizeHeader
-                    font.weight: Font.DemiBold
+                    font.pixelSize: Theme.fontSizeTitle
+                    font.weight: Font.Medium
                     Accessible.name: qsTr("Nom de l'appareil")
                     onAccepted: focus = false
                     onEditingFinished: {
@@ -117,7 +94,9 @@ Item {
                     }
                     background: Rectangle {
                         radius: Theme.radiusSmall
-                        color: name.activeFocus ? Theme.active : name.hovered && name.enabled ? Theme.hover : "transparent"
+                        color: name.activeFocus ? Theme.field : name.hovered && name.enabled ? Theme.hover : "transparent"
+                        border.width: name.activeFocus ? 1 : 0
+                        border.color: Theme.accent
                     }
 
                     // La saisie rompt la liaison : reprendre le nom confirmé par le démon.
@@ -130,36 +109,57 @@ Item {
                         }
                     }
                 }
+            }
+
+            // État et mesures : ce qu'on vient vérifier.
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.spacingSm
+
+                Badge {
+                    readonly property string status: !root.device ? ""
+                        : root.device.connected ? "connected"
+                        : root.device.blocked ? "blocked"
+                        : root.device.paired ? "paired" : "new"
+
+                    text: ({
+                        connected: qsTr("Connecté"),
+                        blocked: qsTr("Bloqué"),
+                        paired: qsTr("Déconnecté"),
+                        new: qsTr("Non appairé")
+                    })[status] ?? ""
+                    tint: ({ connected: Theme.success, blocked: Theme.danger })[status] ?? Theme.textSecondary
+                }
                 UiText {
                     Layout.fillWidth: true
-                    horizontalAlignment: Text.AlignHCenter
                     secondary: true
-                    text: {
-                        const device = root.device;
-                        if (!device) {
-                            return "";
-                        }
-                        const parts = [device.label];
-                        if (device.connected) {
-                            parts.push(qsTr("Connecté"));
-                        } else if (device.blocked) {
-                            parts.push(qsTr("Bloqué"));
-                        } else if (!device.paired) {
-                            parts.push(qsTr("Non appairé"));
-                        }
-                        if (device.battery !== null && device.connected) {
-                            parts.push(qsTr("batterie %1 %").arg(device.battery));
-                        }
-                        return parts.join(" · ");
-                    }
+                    text: root.device?.label ?? ""
+                }
+                UiText {
+                    visible: battery.visible
+                    color: Theme.textMuted
+                    text: qsTr("Batterie")
+                    Accessible.ignored: true
+                }
+                UsageBar {
+                    visible: battery.visible
+                    ratio: (root.device?.battery ?? 0) / 100
+                    tint: battery.color
+                }
+                UiText {
+                    id: battery
+                    visible: root.device !== null && root.device.battery !== null && root.device.connected
+                    color: (root.device?.battery ?? 100) <= 15 ? Theme.danger : Theme.accent
+                    font.features: ({ tnum: 1 })
+                    text: qsTr("%1 %").arg(root.device?.battery ?? 0)
+                    Accessible.name: qsTr("Batterie %1").arg(text)
                 }
             }
 
             RowLayout {
-                Layout.alignment: Qt.AlignHCenter
                 spacing: Theme.spacingSm
 
-                PillButton {
+                ActionButton {
                     primary: !(root.device?.connected ?? false)
                     busy: root.busy
                     enabled: !root.busy && !(root.device?.blocked ?? true)
@@ -171,7 +171,7 @@ Item {
                         Agent.request(action, { device: device.path });
                     }
                 }
-                PillButton {
+                ActionButton {
                     visible: (root.device?.receivesFiles ?? false) && (root.device?.paired ?? false)
                     glyph: Glyphs.send
                     text: qsTr("Envoyer des fichiers")
@@ -206,11 +206,11 @@ Item {
 
                         background: Rectangle {
                             radius: Theme.radiusSmall
-                            color: profile.pressed ? Theme.active : profile.hovered ? Theme.hover : "transparent"
+                            color: profile.pressed ? Theme.borderStrong : profile.hovered ? Theme.hover : "transparent"
                             border.width: profile.visualFocus ? 2 : 0
                             border.color: Theme.accent
 
-                            SelectionLens {
+                            ActiveMark {
                                 anchors.fill: parent
                                 radius: Theme.radiusSmall
                                 shown: profile.current
@@ -304,10 +304,9 @@ Item {
             // Oublier demande une confirmation : l'appareil devra être appairé de nouveau.
             RowLayout {
                 visible: root.device?.paired ?? false
-                Layout.alignment: Qt.AlignHCenter
                 spacing: Theme.spacingSm
 
-                PillButton {
+                ActionButton {
                     danger: true
                     glyph: Glyphs.remove
                     text: root.confirming ? qsTr("Confirmer l'oubli") : qsTr("Oublier cet appareil")
@@ -321,7 +320,7 @@ Item {
                         root.closed();
                     }
                 }
-                PillButton {
+                ActionButton {
                     visible: root.confirming
                     text: qsTr("Annuler")
                     onClicked: root.confirming = false
@@ -347,20 +346,15 @@ Item {
         spacing: Theme.spacingSm
 
         UiText {
-            Layout.leftMargin: Theme.spacingXs
             text: section.title
-            secondary: true
+            color: Theme.textMuted
             font.pixelSize: Theme.fontSizeTiny
-            font.weight: Font.Medium
+            font.capitalization: Font.AllUppercase
             Accessible.role: Accessible.Heading
         }
-        Rectangle {
+        Card {
             Layout.fillWidth: true
             implicitHeight: body.implicitHeight + 2 * Theme.spacingXs
-            radius: Theme.radiusMedium
-            color: Theme.fillSubtle
-            border.width: 1
-            border.color: Theme.fillSubtleEdge
 
             ColumnLayout {
                 id: body

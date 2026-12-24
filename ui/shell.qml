@@ -39,7 +39,7 @@ ShellRoot {
         Rectangle {
             id: surface
             anchors.fill: parent
-            color: Theme.glass
+            color: Theme.canvas
             focus: true
 
             Keys.onEscapePressed: window.leave()
@@ -103,8 +103,10 @@ ShellRoot {
                 visible: y < parent.height
                 width: Math.min(parent.width - 2 * Theme.spacingLg, content.implicitWidth + 2 * Theme.spacingLg)
                 height: content.height + 2 * Theme.spacingMd
-                radius: Theme.radiusMedium
-                color: Theme.plate
+                radius: Theme.radiusModal
+                color: Theme.card
+                border.width: 1
+                border.color: Theme.withAlpha(Theme.danger, 0.6)
                 Accessible.role: Accessible.AlertMessage
                 Accessible.name: message
 
@@ -131,10 +133,6 @@ ShellRoot {
                         maximumLineCount: 4
                     }
                 }
-                GlassRim {
-                    anchors.fill: parent
-                    radius: parent.radius
-                }
             }
 
             PromptCard {
@@ -160,7 +158,7 @@ ShellRoot {
                 UiText {
                     anchors.centerIn: parent
                     text: qsTr("Déposer pour envoyer")
-                    font.pixelSize: Theme.fontSizeLarge
+                    font.pixelSize: Theme.fontSizeMedium
                     font.weight: Font.DemiBold
                 }
             }

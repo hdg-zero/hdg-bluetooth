@@ -4,6 +4,15 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Versions : [S
 
 ## [Non publié]
 
+### Modifié
+
+- Icône et interface alignées sur hdg-disk : fond noir opaque, cartes à bord fin, trait d'accent sur l'élément actif, jauges de batterie. `HDG_BLUETOOTH_GLASS=1` remplace `HDG_BLUETOOTH_OPAQUE=1` : le fond translucide devient l'option.
+
+### Corrigé
+
+- L'interface pouvait rester sur « éteint » après un redémarrage du démon, l'agent appliquant les signaux D-Bus dans le désordre.
+- Au clavier, les flèches s'arrêtaient sur les titres de la liste au lieu de passer à l'appareil suivant.
+
 ## [0.1.0]
 
 Première version.

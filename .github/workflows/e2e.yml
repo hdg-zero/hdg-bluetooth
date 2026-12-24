@@ -10,6 +10,7 @@ on:
       - "Cargo.*"
       - "Makefile"
       - "crates/**"
+      - "rust-toolchain.toml"
       - "data/**"
       - "tests/e2e/**"
   pull_request:
@@ -59,8 +60,8 @@ jobs:
       - name: Déployer la racine Arch
         run: sudo tests/e2e/vm/prepare-rootfs.sh unpack rootfs.tar.zst /opt/rootfs
 
-      - name: Installer Rust stable
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Installer le Rust de rust-toolchain.toml
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -70,13 +71,15 @@ jobs:
         run: cargo build --locked --workspace
 
       - name: Essais
-        run: sudo ROOTFS=/opt/rootfs tests/e2e/run.sh
+        # Chaque machine s'arrête d'elle-même avant l'étape, et l'étape avant le travail : les journaux survivent.
+        timeout-minutes: 22
+        run: sudo ROOTFS=/opt/rootfs VM_TIMEOUT=420 tests/e2e/run.sh
 
       - name: Conserver les journaux
-        if: failure()
+        if: ${{ !success() }}
         run: sudo chown -R "$USER" target/e2e
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !success() }}
         with:
           name: journaux-e2e
           path: target/e2e

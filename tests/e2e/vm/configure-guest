@@ -6,6 +6,10 @@ bb=/bin/busybox
 $bb mkdir -p "$units"
 
 echo hdg-e2e >"$root/etc/hostname"
+# Laissé par l'export de l'image : systemd se croirait dans un conteneur et ignorerait la cible demandée au noyau.
+$bb rm -f "$root/.dockerenv" "$root/run/.containerenv"
+# Vide, il annoncerait un premier démarrage, avec ses questions sur la console.
+[ -s "$root/etc/machine-id" ] || echo 0123456789abcdef0123456789abcdef >"$root/etc/machine-id"
 $bb cat >"$units/hdg-e2e.target" <<'EOF'
 [Unit]
 Description=Tests de bout en bout de hdg-bluetooth

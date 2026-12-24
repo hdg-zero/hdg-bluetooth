@@ -256,9 +256,9 @@ impl Record {
     #[must_use]
     pub fn from_element(element: &Element) -> Self {
         let mut record = Self::default();
-        for pair in element.items().chunks_exact(2) {
-            if let Element::Uint(id, 2) = pair[0] {
-                record.set(id as u16, pair[1].clone());
+        for [id, value] in element.items().as_chunks().0 {
+            if let Element::Uint(id, 2) = *id {
+                record.set(id as u16, value.clone());
             }
         }
         record

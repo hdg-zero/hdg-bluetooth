@@ -15,7 +15,7 @@ use crate::{
 };
 use anyhow::Context;
 use desktop::Desktop;
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
 use hdg_bluetooth_proto::uuid;
 use prompts::Prompts;
 use server::Clients;
@@ -57,7 +57,7 @@ pub struct Agent {
 pub async fn run() -> anyhow::Result<()> {
     let listener = server::listen().await?;
     let bluez = Bluez::connect().await?;
-    let signals = bluez.signals().await.context("abonnement aux signaux du démon")?;
+    let mut signals = bluez.signals().await.context("abonnement aux signaux du démon")?;
     let (questions, asked) = prompts::channel();
     let (channels, opened) = transfers::channel();
     let server = bluez.conn.object_server();
@@ -86,7 +86,6 @@ pub async fn run() -> anyhow::Result<()> {
     // Une demande reçue avant de connaître l'état du démon serait refusée à tort : les clients patientent sur la socket.
     spawn_local(server::accept(agent.clone(), listener));
 
-    let mut signals = stream::select_all(signals);
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let result = loop {

@@ -33,11 +33,15 @@ run_one() {
         return 1
     fi
 }
-export -f run_one
+
+run_file() {
+    run_one "${1%.py}" "$1"
+}
+export -f run_one run_file
 
 if [ $# -gt 0 ]; then
     run_one selection "$@"
     exit
 fi
 jobs="${JOBS:-$(($(nproc) / VM_CPUS > 0 ? $(nproc) / VM_CPUS : 1))}"
-printf '%s\n' tests/e2e/test_*.py | xargs -P "$jobs" -I{} bash -c 'run_one "$(basename "$1" .py)" "$(basename "$1")"' _ {}
+find tests/e2e -name 'test_*.py' -printf '%f\n' | sort | xargs -P "$jobs" -I{} bash -c 'run_file {}'

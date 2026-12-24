@@ -5,7 +5,7 @@ import "../services"
 import "../theme"
 
 // Dernier transfert de fichier, avec sa progression.
-Rectangle {
+Card {
     id: root
 
     property var transfer: null
@@ -28,8 +28,6 @@ Rectangle {
     }
 
     implicitHeight: content.implicitHeight + 2 * Theme.spacingMd
-    radius: Theme.radiusMedium
-    color: Theme.fillSubtle
 
     ColumnLayout {
         id: content
@@ -101,30 +99,12 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        UsageBar {
             visible: root.active
             Layout.fillWidth: true
-            implicitHeight: 4
-            radius: 2
-            color: Theme.rim
+            ratio: root.ratio
             Accessible.role: Accessible.ProgressBar
             Accessible.name: qsTr("%1 %").arg(Math.round(root.ratio * 100))
-
-            Rectangle {
-                width: parent.width * root.ratio
-                height: parent.height
-                radius: 2
-                color: Theme.accent
-
-                Behavior on width { NumberAnimation { duration: 200; easing.type: Theme.easingType } }
-            }
         }
-    }
-
-    GlassRim {
-        anchors.fill: parent
-        radius: parent.radius
-        highlight: Theme.rim
-        edge: Theme.fillSubtleEdge
     }
 }

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "../theme"
 
-// Bouton rond réduit à son pictogramme. `text` nomme l'action pour l'infobulle et les lecteurs d'écran.
+// Bouton réduit à son pictogramme. `text` nomme l'action pour l'infobulle et les lecteurs d'écran.
 AbstractButton {
     id: root
 
@@ -11,8 +11,8 @@ AbstractButton {
 
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
-    implicitWidth: 32
-    implicitHeight: 32
+    implicitWidth: 30
+    implicitHeight: 30
     opacity: enabled ? 1 : 0.4
     Accessible.name: text
 
@@ -27,17 +27,17 @@ AbstractButton {
         palette.toolTipText: Theme.textPrimary
         background: Rectangle {
             radius: Theme.radiusSmall
-            color: Theme.plate
+            color: Theme.card
             border.width: 1
-            border.color: Theme.rim
+            border.color: Theme.borderModal
         }
     }
 
     background: Rectangle {
-        radius: height / 2
-        color: root.pressed ? Theme.active : root.hovered ? Theme.hover : "transparent"
-        border.width: root.visualFocus ? 2 : 0
-        border.color: Theme.accent
+        radius: Theme.radiusControl
+        color: root.pressed ? Theme.borderStrong : root.hovered ? Theme.hover : Theme.elevated
+        border.width: root.visualFocus ? 2 : 1
+        border.color: root.visualFocus ? Theme.accent : root.hovered ? Theme.borderModal : Theme.borderStrong
 
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast; easing.type: Theme.easingType } }
     }

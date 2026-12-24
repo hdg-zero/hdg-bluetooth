@@ -79,19 +79,22 @@ ColumnLayout {
         Layout.bottomMargin: Theme.spacingLg
         spacing: Theme.spacingMd
 
+        Logo { lit: Agent.powered }
+
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 0
 
             UiText {
                 text: qsTr("Bluetooth")
                 font.pixelSize: Theme.fontSizeTitle
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 Accessible.role: Accessible.Heading
             }
             UiText {
                 Layout.fillWidth: true
                 secondary: true
+                font.pixelSize: Theme.fontSizeTiny
                 text: !Agent.adapter ? qsTr("Indisponible")
                     : !Agent.powered ? qsTr("Éteint")
                     : Agent.adapter.discoverable ? qsTr("Visible sous le nom « %1 »").arg(Agent.adapter.name)
@@ -101,7 +104,7 @@ ColumnLayout {
             }
         }
 
-        GlassSwitch {
+        Toggle {
             visible: Agent.adapter !== null
             checked: Agent.powered
             busy: root.switching
@@ -126,14 +129,14 @@ ColumnLayout {
         visible: Agent.powered
         spacing: Theme.spacingSm
 
-        PillButton {
+        ActionButton {
             glyph: Glyphs.search
             busy: root.scanning
             checked: root.scanning
             text: root.scanning ? qsTr("Recherche…") : qsTr("Rechercher")
             onClicked: root.toggleScan()
         }
-        PillButton {
+        ActionButton {
             glyph: Glyphs.visible
             checked: Agent.powered && Agent.adapter.discoverable
             text: checked ? qsTr("Visible") : qsTr("Rendre visible")
@@ -146,19 +149,28 @@ ColumnLayout {
         id: view
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.leftMargin: Theme.spacingMd
-        Layout.rightMargin: Theme.spacingMd
+        Layout.leftMargin: Theme.spacingXl
+        Layout.rightMargin: Theme.spacingXl
         visible: Agent.powered && count > 0
         clip: true
-        spacing: 2
+        spacing: 6
         bottomMargin: Theme.spacingMd
         boundsBehavior: Flickable.StopAtBounds
         activeFocusOnTab: true
-        keyNavigationEnabled: true
+        keyNavigationEnabled: false
         currentIndex: -1
-        onActiveFocusChanged: if (activeFocus && currentIndex < 0) currentIndex = Math.min(1, count - 1)
-        // Les titres ne se sélectionnent pas.
-        onCurrentIndexChanged: if (currentIndex === 0 && count > 1) currentIndex = 1
+        onActiveFocusChanged: if (activeFocus && (currentIndex < 0 || currentItem?.title)) step(1)
+
+        // Appareil suivant ou précédent : les titres ne se sélectionnent pas.
+        function step(by: int): void {
+            let index = currentIndex + by;
+            while (model.values[index]?.startsWith("#")) {
+                index += by;
+            }
+            if (index >= 0 && index < count) {
+                currentIndex = index;
+            }
+        }
 
         model: ScriptModel { values: root.rows() }
 
@@ -170,18 +182,17 @@ ColumnLayout {
             readonly property bool title: modelData.startsWith("#")
 
             width: ListView.view.width
-            height: title ? 34 : 60
+            height: title ? 32 : 58
 
             UiText {
                 visible: cell.title
                 anchors.left: parent.left
-                anchors.leftMargin: Theme.spacingMd
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 6
+                anchors.bottomMargin: 2
                 text: cell.modelData.slice(1)
-                secondary: true
+                color: Theme.textMuted
                 font.pixelSize: Theme.fontSizeTiny
-                font.weight: Font.Medium
+                font.capitalization: Font.AllUppercase
                 Accessible.role: Accessible.Heading
             }
 
@@ -196,6 +207,8 @@ ColumnLayout {
             }
         }
 
+        Keys.onUpPressed: step(-1)
+        Keys.onDownPressed: step(1)
         Keys.onReturnPressed: if (currentItem && !currentItem.title) root.opened(currentItem.modelData)
         Keys.onSpacePressed: {
             const device = currentItem && !currentItem.title ? Agent.device(currentItem.modelData) : null;
@@ -221,7 +234,13 @@ ColumnLayout {
         Layout.fillHeight: true
         visible: !view.visible
 
+        Card {
+            anchors.fill: notice
+            anchors.margins: -Theme.spacingXl
+        }
         Notice {
+            id: notice
+
             readonly property string kind: !Agent.ready ? "waiting"
                 : !Agent.state.running ? "stopped"
                 : !Agent.adapter ? "missing"
@@ -230,7 +249,7 @@ ColumnLayout {
 
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -Theme.spacingXl
-            width: parent.width - 2 * Theme.spacingXl
+            width: parent.width - 4 * Theme.spacingXl
             glyph: ({ stopped: Glyphs.offline, missing: Glyphs.bluetoothOff, off: Glyphs.bluetoothOff,
                       searching: Glyphs.search })[kind] ?? Glyphs.bluetooth
             title: ({
@@ -271,7 +290,7 @@ ColumnLayout {
     // --- Transfert le plus récent ----------------------------------------------------------
     TransferCard {
         Layout.fillWidth: true
-        Layout.margins: Theme.spacingLg
+        Layout.margins: Theme.spacingXl
         Layout.topMargin: 0
         visible: root.transfer !== null
         transfer: root.transfer

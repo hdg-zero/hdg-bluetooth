@@ -57,8 +57,10 @@ Item {
         anchors.centerIn: parent
         width: Math.min(parent.width - 2 * Theme.spacingXl, 360)
         height: card.implicitHeight + 2 * Theme.spacingXl
-        radius: Theme.radiusLarge
-        color: Theme.plate
+        radius: Theme.radiusModal
+        color: Theme.card
+        border.width: 1.5
+        border.color: Theme.borderModal
         scale: root.question ? 1 : 0.96
         Accessible.role: Accessible.Dialog
         Accessible.name: title.text
@@ -88,7 +90,7 @@ Item {
                     Layout.fillWidth: true
                     horizontalAlignment: Text.AlignHCenter
                     text: root.shown?.name ?? ""
-                    font.pixelSize: Theme.fontSizeLarge
+                    font.pixelSize: Theme.fontSizeMedium
                     font.weight: Font.DemiBold
                 }
                 UiText {
@@ -139,21 +141,15 @@ Item {
 
                         width: 38
                         height: 48
-                        radius: Theme.radiusSmall
-                        color: Theme.fillSubtle
+                        radius: Theme.radiusControl
+                        color: digit.typed ? Theme.withAlpha(Theme.accent, 0.22) : Theme.field
                         border.width: 1
-                        border.color: Theme.fillSubtleEdge
-
-                        SelectionLens {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            shown: digit.typed
-                        }
+                        border.color: digit.typed ? Theme.accent : Theme.borderStrong
                         UiText {
                             anchors.centerIn: parent
                             text: digit.modelData
                             font.family: Theme.monoFontFamily
-                            font.pixelSize: Theme.fontSizeTitle
+                            font.pixelSize: Theme.fontSizeCode
                             font.weight: Font.Medium
                             color: digit.typed ? Theme.accent : Theme.textPrimary
                         }
@@ -173,14 +169,14 @@ Item {
                 selectionColor: Theme.accent
                 selectedTextColor: Theme.accentInk
                 font.family: Theme.monoFontFamily
-                font.pixelSize: Theme.fontSizeTitle
+                font.pixelSize: Theme.fontSizeCode
                 Accessible.name: qsTr("Code")
                 onAccepted: if (text !== "") root.answer(true)
                 background: Rectangle {
-                    radius: Theme.radiusSmall
-                    color: Theme.fillSubtle
+                    radius: Theme.radiusControl
+                    color: Theme.field
                     border.width: field.activeFocus ? 2 : 1
-                    border.color: field.activeFocus ? Theme.accent : Theme.rim
+                    border.color: field.activeFocus ? Theme.accent : Theme.borderStrong
                 }
             }
 
@@ -188,7 +184,7 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 spacing: Theme.spacingSm
 
-                PillButton {
+                ActionButton {
                     text: root.kind === "show" ? qsTr("Annuler") : qsTr("Refuser")
                     onClicked: {
                         if (root.kind === "show") {
@@ -198,12 +194,12 @@ Item {
                         }
                     }
                 }
-                PillButton {
+                ActionButton {
                     visible: root.kind === "service"
                     text: qsTr("Toujours")
                     onClicked: root.answer(true, true)
                 }
-                PillButton {
+                ActionButton {
                     id: accept
                     visible: root.kind !== "show"
                     primary: true
@@ -212,11 +208,6 @@ Item {
                     onClicked: root.answer(true)
                 }
             }
-        }
-
-        GlassRim {
-            anchors.fill: parent
-            radius: parent.radius
         }
     }
 }
