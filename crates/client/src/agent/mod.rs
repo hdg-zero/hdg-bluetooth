@@ -80,10 +80,11 @@ pub async fn run() -> anyhow::Result<()> {
     spawn_local(prompts::serve(agent.clone(), asked));
     spawn_local(transfers::serve(agent.clone(), opened));
     spawn_local(desktop::serve(agent.clone()));
-    spawn_local(server::accept(agent.clone(), listener));
     spawn_local(agent.clone().publish());
     spawn_local(agent.clone().follow_audio());
     agent.attach().await;
+    // Une demande reçue avant de connaître l'état du démon serait refusée à tort : les clients patientent sur la socket.
+    spawn_local(server::accept(agent.clone(), listener));
 
     let mut signals = stream::select_all(signals);
     let mut terminate = signal(SignalKind::terminate())?;

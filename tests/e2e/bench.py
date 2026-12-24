@@ -132,7 +132,7 @@ class Air:
     def unplug(self):
         """Fait disparaître hci0, comme une clé USB qu'on retire."""
         self.process.terminate()
-        self.process.wait()
+        self.process.wait(PATIENCE)
         self.socket.unlink(missing_ok=True)
 
 

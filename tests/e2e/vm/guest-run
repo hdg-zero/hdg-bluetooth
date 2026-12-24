@@ -2,8 +2,10 @@
 # Exécuté dans l'invité : lance la commande demandée et rend son code de sortie à l'hôte.
 export PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 HOME=/root
 cd /work || exit 1
-bash -c "$(cat /out/command)"
+# Un blocage doit laisser ses traces : la commande s'arrête avant que l'hôte n'éteigne la machine.
+timeout --kill-after=10 780 bash -c "$(cat /out/command)"
 status=$?
+[ "$status" -lt 124 ] || echo w >/proc/sysrq-trigger # tâches du noyau bloquées
 journalctl -b --no-pager -o short-monotonic >/out/journal.log 2>/dev/null
 echo "$status" >/out/status
 sync

@@ -103,6 +103,20 @@ async def test_le_keyboard(client, peers):
     keys.close()
 
 
+async def test_le_keyboard_after_restart(daemon, client, peers):
+    """Le démon relancé retrouve le clavier LE sans action."""
+    keyboard = await peers(LeKeyboard)
+    path = await client.discover(keyboard.address)
+    await client.device(path, "Pair")
+    await until(lambda: node(keyboard.NAME), "périphérique d'entrée")
+    client.bus.disconnect()
+    assert await daemon.stop() == 0
+    await until(lambda: not node(keyboard.NAME) and not keyboard.connections, "arrêt")
+    fresh = await daemon.start()
+    await until(lambda: fresh.props(path)["ServicesResolved"] and node(keyboard.NAME), "retour du clavier")
+    fresh.bus.disconnect()
+
+
 async def test_disconnect_is_respected(client, peers):
     """Après une déconnexion demandée, un appareil LE qui s'annonce n'est pas rappelé."""
     keyboard = await peers(LeKeyboard)

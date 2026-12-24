@@ -22,7 +22,7 @@ run_one() {
     mkdir -p "$out"
     started=$SECONDS
     OUT="$PWD/$out" tests/e2e/vm/run.sh \
-        "modprobe -a hci_vhci rfcomm hidp uhid uinput; cd /work/tests/e2e && /opt/bench/bin/pytest -q -p no:cacheprovider $(printf '%q ' "$@")" \
+        "modprobe -a hci_vhci rfcomm hidp uhid uinput; cd /work/tests/e2e && /opt/bench/bin/pytest -q -p no:cacheprovider -o faulthandler_timeout=120 $(printf '%q ' "$@")" \
         >"$out/console.log" 2>&1 || status=$?
     if [ "$status" = 0 ]; then
         echo "✓ $name ($((SECONDS - started)) s)"

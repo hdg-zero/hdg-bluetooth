@@ -84,6 +84,7 @@ pub struct Status(pub u8);
 impl Status {
     pub const SUCCESS: Self = Self(0x00);
     pub const NOT_CONNECTED: Self = Self(0x02);
+    pub const FAILED: Self = Self(0x03);
     pub const CONNECT_FAILED: Self = Self(0x04);
     pub const AUTH_FAILED: Self = Self(0x05);
     pub const NOT_PAIRED: Self = Self(0x06);

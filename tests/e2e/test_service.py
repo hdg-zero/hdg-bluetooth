@@ -29,6 +29,7 @@ def installed(air):
     sh("systemctl daemon-reload && systemctl reload dbus")
     yield
     subprocess.run("systemctl disable --now hdg-bluetooth bluetooth", shell=True, capture_output=True)
+    shutil.rmtree("/var/lib/hdg-bluetooth", ignore_errors=True)
 
 
 async def test_confined_service(installed, peers):

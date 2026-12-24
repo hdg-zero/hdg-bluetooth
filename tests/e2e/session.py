@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from bench import OUT, until
+from bench import OUT, PATIENCE, until
 
 # Sans écran de connexion, WirePlumber croirait la session inactive et ignorerait le Bluetooth.
 WIREPLUMBER = """
@@ -55,7 +55,11 @@ class Session:
         for process in reversed(self.processes):
             process.terminate()
         for process in self.processes:
-            process.wait()
+            try:
+                process.wait(PATIENCE)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise
 
 
 class AudioSession(Session):

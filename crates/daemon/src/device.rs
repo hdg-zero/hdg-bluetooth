@@ -5,7 +5,7 @@ use crate::{
     adapter::{self, Adapter},
     avrcp, battery,
     bus::{Call, Error, Properties, Result, path as object_path, value},
-    daemon, gatt, hid, media,
+    daemon, gatt, hid, media, mgmt,
     pairing::Pairing,
     policy,
     store::DeviceRecord,
@@ -15,7 +15,7 @@ use crate::{
 use hdg_bluetooth_proto::{
     AddrType, BdAddr, Uuid, class,
     eir::Eir,
-    mgmt::{DEVICE_FLAG_REMOTE_WAKEUP, DisconnectReason, FOUND_LEGACY_PAIRING, op, param},
+    mgmt::{DEVICE_FLAG_REMOTE_WAKEUP, DisconnectReason, FOUND_LEGACY_PAIRING, Status, op, param},
     uuid,
 };
 use std::{
@@ -449,13 +449,17 @@ impl Device {
         let bearers = [bredr.then_some((AddrType::BrEdr, 1)), le.map(|kind| (kind, 2))];
         for (kind, action) in bearers.into_iter().flatten() {
             let peer = (self.addr(), kind);
-            let result = if blocked {
+            let mut result = if blocked {
                 self.adapter.command(op::BLOCK_DEVICE, &param::address(peer)).await
             } else if bonded {
                 self.adapter.command(op::ADD_DEVICE, &param::address_with(peer, &[action])).await
             } else {
                 continue;
             };
+            // Adaptateur éteint, le noyau retient l'appareil mais annonce un échec : il ne peut pas encore le guetter.
+            if !self.adapter.powered() && matches!(result, Err(mgmt::Error::Status(Status::FAILED))) {
+                result = Ok(vec![]);
+            }
             if let Err(error) = result {
                 tracing::warn!(addr = %self.addr(), %error, "appareil refusé par le noyau");
             } else if !blocked && self.is_input() {
