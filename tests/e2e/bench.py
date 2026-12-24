@@ -144,6 +144,7 @@ class Client:
         self.bus = bus
         self.objects: dict[str, dict[str, dict]] = {}
         self.signals: list[tuple[str, str, dict]] = []
+        self.snapshot = 0
 
     @classmethod
     async def connect(cls) -> Client:
@@ -162,13 +163,17 @@ class Client:
         )
 
     async def load(self):
-        objects = await self.call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
-        self.objects = {
-            path: {name: {k: v.value for k, v in props.items()} for name, props in interfaces.items()}
-            for path, interfaces in objects.items()
-        }
+        self.snapshot = self.bus.next_serial()
+        await self.call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", serial=self.snapshot)
 
     def _on_message(self, message: Message):
+        # La copie s'applique à son rang : posée plus tard, elle effacerait les signaux arrivés juste après elle.
+        if message.message_type is MessageType.METHOD_RETURN and message.reply_serial == self.snapshot:
+            self.objects = {
+                path: {name: {k: v.value for k, v in props.items()} for name, props in interfaces.items()}
+                for path, interfaces in message.body[0].items()
+            }
+            return
         if message.message_type is not MessageType.SIGNAL or not message.path:
             return
         if message.member == "InterfacesAdded":
@@ -191,9 +196,9 @@ class Client:
                 props.pop(key, None)
             self.signals.append((message.path, name, changed))
 
-    async def call(self, path, interface, member, signature="", *body, limit=PATIENCE * 2):
+    async def call(self, path, interface, member, signature="", *body, limit=PATIENCE * 2, serial=0):
         message = Message(destination=BLUEZ, path=path, interface=interface, member=member,
-                          signature=signature, body=list(body))
+                          signature=signature, body=list(body), serial=serial)
         reply = await asyncio.wait_for(self.bus.call(message), limit)
         if reply.message_type is MessageType.ERROR:
             raise BusError(reply.error_name, reply.body[0] if reply.body else "")
