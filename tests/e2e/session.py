@@ -103,8 +103,10 @@ class AudioSession(Session):
                 return device
         return None
 
-    async def play(self, target: int, seconds: float = 3):
+    async def play(self, node: dict, seconds: float = 3):
         """Joue un son vers un nœud."""
+        # pw-cat désigne sa cible par son numéro de série, et non par son identifiant.
+        target = node["info"]["props"]["object.serial"]
         sound = self.root / "tone.raw"
         sound.write_bytes(bytes(int(48000 * 4 * seconds)))
         await self.output("pw-cat", "--playback", "--raw", "--rate=48000", "--channels=2", "--format=s16",

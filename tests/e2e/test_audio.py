@@ -32,7 +32,7 @@ async def test_headset_plays_sound(client, audio, peers):
     assert client.children(path, "MediaEndpoint1")
 
     sink = await until(lambda: audio.node("Audio/Sink"), "sortie PipeWire")
-    await audio.play(sink["id"])
+    await audio.play(sink)
     assert headset.packets > 10
     assert (fd, "org.bluez.MediaTransport1", {"State": "active"}) in client.signals
 
@@ -43,7 +43,7 @@ async def test_volume_both_ways(client, audio, peers):
     fd = await transport(client, path)
     await until(lambda: client.props(fd, "MediaTransport1").get("Volume") == 60, "volume du casque lu")
     sink = await until(lambda: audio.node("Audio/Sink"), "sortie PipeWire")
-    playing = asyncio.ensure_future(audio.play(sink["id"], 6))
+    playing = asyncio.ensure_future(audio.play(sink, 6))
     await until(lambda: headset.packets, "lecture")
     await audio.output("wpctl", "set-volume", str(sink["id"]), "0.5")
     await until(lambda: headset.volume.volume not in (0, 60, 127), "volume transmis au casque")
@@ -79,7 +79,7 @@ async def test_codec_switch(client, audio, peers):
     )
     sink = await until(lambda: audio.node("Audio/Sink"), "sortie PipeWire")
     headset.packets = 0
-    await audio.play(sink["id"])
+    await audio.play(sink)
     assert headset.packets > 10 and client.children(path, "MediaTransport1") == second
 
 

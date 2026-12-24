@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 from bumble import a2dp, avc, avdtp, avrcp, hci, hfp, hid, rfcomm, sdp
+from bumble.core import ConnectionError as BumbleConnectionError
 from bumble.core import (
     BT_HIDP_PROTOCOL_ID,
     BT_HUMAN_INTERFACE_DEVICE_SERVICE,
@@ -376,7 +377,16 @@ class Peer:
 
     async def call_host(self, address: str = "00:AA:01:00:00:00"):
         """L'appareil prend l'initiative de la connexion, avec sa clé."""
-        connection = await self.device.connect(address, transport=PhysicalTransport.BR_EDR)
+        # Une vraie puce appelle l'hôte en continu ; l'émulateur ne regarde qu'au départ s'il écoute.
+        deadline = time.monotonic() + PATIENCE
+        while True:
+            try:
+                connection = await self.device.connect(address, transport=PhysicalTransport.BR_EDR)
+                break
+            except BumbleConnectionError as error:
+                if error.error_code != hci.HCI_PAGE_TIMEOUT_ERROR or time.monotonic() > deadline:
+                    raise
+            await asyncio.sleep(0.05)
         await connection.authenticate()
         await connection.encrypt()
         return connection
