@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="hdg-bluetooth">
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#26303a"/>
+      <stop offset="1" stop-color="#0a0c10"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0.82" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".10"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="30" fill="url(#glass)"/>
+  <rect x="9" y="9" width="110" height="110" rx="29" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <path d="M43 45 85 83 64 102V26l21 19-42 38" fill="none" stroke="#9fb6c6" stroke-width="7"
+        stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

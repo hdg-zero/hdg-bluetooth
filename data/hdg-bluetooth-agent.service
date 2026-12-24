@@ -1,0 +1,15 @@
+[Unit]
+Description=Agent Bluetooth de la session (appairages, fichiers, interface)
+Documentation=https://github.com/hdg-zero/hdg-bluetooth
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/hdg-bluetooth agent
+Restart=on-failure
+RestartSec=2
+# Ne pas fermer avec l'agent la fenêtre ou le visualiseur ouverts depuis une notification.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,48 @@
+# Maintainer: hdg-zero <hdg-zero@pm.me>
+# Construit le dernier commit du dépôt qui contient ce fichier : « cd packaging && makepkg -si ».
+pkgname=hdg-bluetooth
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Gestionnaire Bluetooth tout-en-un : service compatible org.bluez, ligne de commande et interface'
+arch=(x86_64 aarch64)
+url='https://github.com/hdg-zero/hdg-bluetooth'
+license=(MIT)
+depends=(dbus gcc-libs glibc hicolor-icon-theme quickshell systemd ttf-jetbrains-mono-nerd inter-font)
+makedepends=(cargo git)
+optdepends=(
+    'pipewire-audio: son et micro des casques et enceintes'
+    'wireplumber: choix du profil audio'
+    'xdg-utils: ouvrir les fichiers reçus'
+)
+# Les programmes qui demandent BlueZ trouvent ici le même service D-Bus. Pas de « conflicts » :
+# garder bluez installé permet de revenir en arrière d'une commande.
+provides=(bluez)
+install=hdg-bluetooth.install
+options=(!debug !lto)
+source=("$pkgname::git+file://${startdir%/*}")
+sha256sums=(SKIP)
+
+prepare() {
+    cd "$pkgname"
+    cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+    cd "$pkgname"
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release --workspace
+}
+
+check() {
+    cd "$pkgname"
+    export CARGO_TARGET_DIR=target
+    cargo test --frozen --workspace
+}
+
+package() {
+    cd "$pkgname"
+    make install DESTDIR="$pkgdir"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 README.md CHANGELOG.md -t "$pkgdir/usr/share/doc/$pkgname"
+    cp -r docs "$pkgdir/usr/share/doc/$pkgname/"
+}

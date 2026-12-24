@@ -25,7 +25,7 @@ for_window [app_id="hdg-bluetooth"] floating enable, resize set 440 680, move po
 CONF
 sway -c "$XDG_RUNTIME_DIR/sway" >"$out/sway.log" 2>&1 &
 for _ in $(seq 100); do
-    WAYLAND_DISPLAY="$(cd "$XDG_RUNTIME_DIR" && ls -d wayland-? 2>/dev/null | head -1 || true)"
+    WAYLAND_DISPLAY="$(cd "$XDG_RUNTIME_DIR" && find . -maxdepth 1 -name "wayland-?" -printf "%f" -quit)"
     [ -n "$WAYLAND_DISPLAY" ] && break
     sleep 0.1
 done

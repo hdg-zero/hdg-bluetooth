@@ -1,0 +1,83 @@
+name: Bout en bout
+
+# Le démon et le client face à un vrai noyau Arch et à des appareils simulés, dans QEMU.
+# Ne se lance que si le code ou les essais changent.
+on:
+  push:
+    branches: [main]
+    paths: &code
+      - ".github/workflows/e2e.yml"
+      - "Cargo.*"
+      - "Makefile"
+      - "crates/**"
+      - "data/**"
+      - "tests/e2e/**"
+  pull_request:
+    paths: *code
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  vm:
+    name: Machine virtuelle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer QEMU et ouvrir KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends cpio kmod qemu-system-x86 zstd
+
+      # La racine Arch est refaite quand sa recette change, et au moins une fois par mois.
+      - name: Dater le cache
+        id: month
+        run: echo "value=$(date +%Y-%m)" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: rootfs
+        with:
+          path: rootfs.tar.zst
+          key: rootfs-${{ steps.month.outputs.value }}-${{ hashFiles('tests/e2e/vm/Dockerfile', 'tests/e2e/requirements.txt') }}
+
+      - name: Construire la racine Arch
+        if: steps.rootfs.outputs.cache-hit != 'true'
+        run: tests/e2e/vm/prepare-rootfs.sh build rootfs.tar.zst
+
+      - name: Déployer la racine Arch
+        run: sudo tests/e2e/vm/prepare-rootfs.sh unpack rootfs.tar.zst /opt/rootfs
+
+      - name: Installer Rust stable
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Compiler
+        run: cargo build --locked --workspace
+
+      - name: Essais
+        run: sudo ROOTFS=/opt/rootfs tests/e2e/run.sh
+
+      - name: Conserver les journaux
+        if: failure()
+        run: sudo chown -R "$USER" target/e2e
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: journaux-e2e
+          path: target/e2e
+          retention-days: 7

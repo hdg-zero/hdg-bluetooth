@@ -1,0 +1,3 @@
+bumble==0.0.236
+dbus-fast==5.2.0
+pytest==9.2.0

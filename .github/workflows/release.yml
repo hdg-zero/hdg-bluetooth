@@ -1,0 +1,53 @@
+name: Publication
+
+# Une étiquette vX.Y.Z construit le paquet Arch et le joint à une publication GitHub.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Paquet Arch
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 30
+    permissions:
+      attestations: write
+      contents: write
+      id-token: write
+    steps:
+      - name: Installer les outils
+        run: pacman -Syu --noconfirm --needed cargo git github-cli
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Vérifier que l'étiquette, Cargo.toml et PKGBUILD s'accordent
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$version\"" Cargo.toml
+          grep -qx "pkgver=$version" packaging/PKGBUILD
+
+      # makepkg refuse root. Les dépendances d'exécution ne servent pas à construire : -d.
+      - name: Construire
+        run: |
+          useradd -m build
+          chown -R build .
+          su build -c 'cd packaging && makepkg -d --noconfirm'
+          cd packaging && sha256sum ./*.pkg.tar.zst >SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: packaging/*.pkg.tar.zst
+
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = index($0, "[" v "]")} on && !/^## /' CHANGELOG.md >notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md packaging/*.pkg.tar.zst packaging/SHA256SUMS

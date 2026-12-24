@@ -10,6 +10,8 @@ import asyncio
 import contextlib
 import os
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -48,6 +50,7 @@ from dbus_fast.service import ServiceInterface, method
 
 BLUEZ = "org.bluez"
 ADAPTER = "/org/bluez/hci0"
+HCI_DEV_NONE = 0xFFFF
 PROPERTIES = "org.freedesktop.DBus.Properties"
 DAEMON = os.environ.get("HDG_DAEMON", "/work/target/debug/hdg-bluetoothd")
 OUT = Path(os.environ.get("HDG_OUT", "/out"))
@@ -85,6 +88,15 @@ class Air:
         self.start()
 
     def start(self):
+        """Branche hci0. Sur une machine chargée, l'émulateur répond parfois trop tard à l'initialisation du noyau."""
+        for _ in range(3):
+            self.launch()
+            if self.announced():
+                return
+            self.unplug()
+        raise AssertionError("le noyau n'a pas pu initialiser hci0")
+
+    def launch(self):
         # btvirt écrit sans précaution vers les appareils qui viennent de s'éteindre : comme Python, il doit
         # ignorer SIGPIPE, que `restore_signals` lui rendrait.
         self.process = subprocess.Popen(
@@ -95,6 +107,23 @@ class Air:
         while not (self.socket.exists() and Path("/sys/class/bluetooth/hci0").exists()):
             assert time.monotonic() < deadline, "btvirt n'a pas démarré"
             time.sleep(0.1)
+
+    @staticmethod
+    def announced() -> bool:
+        """Le noyau a-t-il fini d'initialiser hci0 ? Il ne figure qu'ensuite dans « Read Controller Index List »."""
+        deadline = time.monotonic() + 10
+        with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as control:
+            control.bind((HCI_DEV_NONE, socket.HCI_CHANNEL_CONTROL))
+            control.settimeout(1)
+            while time.monotonic() < deadline:
+                control.send(struct.pack("<HHH", 0x0003, HCI_DEV_NONE, 0))
+                with contextlib.suppress(TimeoutError):
+                    reply = control.recv(1024)
+                    # « Command Complete » : événement, contrôleur, taille, commande, état, nombre de contrôleurs.
+                    if len(reply) >= 11 and struct.unpack_from("<HHHHBH", reply)[5]:
+                        return True
+                time.sleep(0.1)
+        return False
 
     def close(self):
         assert self.process.poll() is None, f"btvirt s'est arrêté : {self.process.returncode}"

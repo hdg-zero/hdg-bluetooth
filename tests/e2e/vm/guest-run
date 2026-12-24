@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exécuté dans l'invité : lance la commande demandée et rend son code de sortie à l'hôte.
-export PATH=/work/target/e2e-bin:/usr/bin LANG=C.UTF-8 HOME=/root
+export PATH=/usr/local/bin:/usr/bin LANG=C.UTF-8 HOME=/root
 cd /work || exit 1
 bash -c "$(cat /out/command)"
 status=$?

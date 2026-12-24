@@ -1,0 +1,62 @@
+name: CI
+
+# Contrôles rapides à chaque proposition. Les essais en machine virtuelle sont dans e2e.yml.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust et scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Format, clippy et tests
+        run: make check
+
+      - name: ShellCheck
+        run: git ls-files -z '*.sh' tests/e2e/vm/guest-run | xargs -0 shellcheck
+
+  # qmllint a besoin des descriptions de types de Quickshell : le contrôle tourne donc sur Arch.
+  qml:
+    name: Interface
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 10
+    steps:
+      - name: Installer Quickshell et qmllint
+        run: pacman -Syu --noconfirm --needed desktop-file-utils git quickshell qt6-declarative
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: qmllint
+        run: scripts/qmllint.sh
+
+      - name: Entrée de menu
+        run: desktop-file-validate data/hdg-bluetooth.desktop

@@ -311,8 +311,12 @@ async fn discover(
 }
 
 async fn scan(bluez: &Bluez, seconds: u64, json: bool) -> anyhow::Result<()> {
-    let mut seen = HashSet::new();
+    let (mut near, mut seen) = (HashSet::new(), HashSet::new());
     let report = |device: &Device| {
+        // Retenu au passage : BlueZ efface la puissance du signal dès la fin de la recherche.
+        if device.rssi.is_some() {
+            near.insert(device.path.clone());
+        }
         // Un appareil sans nom ne dit rien à personne : attendre qu'il le donne.
         let ready = !device.paired && !device.anonymous && device.rssi.is_some();
         if !json && ready && seen.insert(device.address.clone()) {
@@ -322,8 +326,8 @@ async fn scan(bluez: &Bluez, seconds: u64, json: bool) -> anyhow::Result<()> {
     };
     discover(bluez, Duration::from_secs(seconds), report).await?;
     if json {
-        let near: Vec<_> = state::devices(bluez).into_iter().filter(|d| d.rssi.is_some()).collect();
-        return print_json(&near);
+        let found: Vec<_> = state::devices(bluez).into_iter().filter(|d| near.contains(&d.path)).collect();
+        return print_json(&found);
     }
     Ok(())
 }

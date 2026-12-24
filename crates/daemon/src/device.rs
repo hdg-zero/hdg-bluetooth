@@ -89,6 +89,8 @@ pub struct Device {
     pub operation: Mutex<()>,
     /// Une déconnexion est demandée : la connexion en cours doit s'arrêter.
     pub cancel: Notify,
+    /// L'appareil est parti pendant l'ouverture de ses services.
+    pub left_early: Cell<bool>,
     /// Les liaisons ou l'appairage ont changé.
     pub changed: Notify,
     pub tasks: Tasks,
@@ -111,6 +113,7 @@ impl Device {
             sessions: Sessions::default(),
             operation: Mutex::default(),
             cancel: Notify::new(),
+            left_early: Cell::new(false),
             changed: Notify::new(),
             tasks: Tasks::default(),
         })
@@ -347,7 +350,13 @@ impl Device {
             self.record.borrow_mut().reconnect = true;
             self.record_changed();
         }
-        if kind == AddrType::BrEdr && flags & INITIATED == 0 {
+        let ours = flags & INITIATED != 0;
+        let left_early = self.left_early.take();
+        if ours && left_early {
+            // Un canal demandé juste avant l'annonce de son départ l'a rappelé malgré lui.
+            let me = self.clone();
+            self.tasks.spawn(async move { me.disconnect_quietly().await });
+        } else if kind == AddrType::BrEdr && !ours {
             policy::incoming(self);
         }
     }
@@ -367,6 +376,8 @@ impl Device {
         // Il est parti pendant l'ouverture de ses services : poursuivre le rappellerait aussitôt.
         if reason == DisconnectReason::Remote && self.sessions.any() {
             self.cancel.notify_waiters();
+            // En LE, c'est toujours la machine qui rétablit la liaison : le retour de l'appareil est légitime.
+            self.left_early.set(kind == AddrType::BrEdr);
         }
         self.close_sessions(kind.into());
         self.set_link(kind.into(), false);

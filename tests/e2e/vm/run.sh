@@ -42,7 +42,7 @@ for module in 9p 9pnet_virtio overlay; do
 done
 (cd "$work/initrd" && find . -print0 | cpio --null -o -H newc --quiet) | zstd -q -1 >"$work/initrd.img"
 
-accel=(-accel tcg,thread=multi -cpu max)
+accel=(-accel "tcg,thread=multi" -cpu max)
 if [ -w /dev/kvm ]; then
     accel=(-accel kvm -cpu host)
 fi

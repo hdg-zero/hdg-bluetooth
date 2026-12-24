@@ -47,6 +47,7 @@ impl Device {
         if self.record.borrow().blocked {
             return Err(Error::not_available("appareil bloqué"));
         }
+        self.left_early.set(false);
         let cancelled = self.cancel.notified();
         let connect = async {
             let _turn = self.operation.lock().await;

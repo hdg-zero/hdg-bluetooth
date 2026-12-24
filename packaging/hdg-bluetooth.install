@@ -1,0 +1,15 @@
+post_install() {
+    cat <<'MSG'
+==> Remplacer BlueZ par hdg-bluetooth (les appairages existants sont repris) :
+      sudo systemctl disable --now bluetooth
+      sudo systemctl enable --now hdg-bluetooth
+      systemctl --user enable --now hdg-bluetooth-agent
+==> Revenir à BlueZ :
+      sudo systemctl disable --now hdg-bluetooth
+      sudo systemctl enable --now bluetooth
+MSG
+}
+
+post_upgrade() {
+    echo '==> Redémarrer le service pour utiliser la nouvelle version : sudo systemctl restart hdg-bluetooth'
+}

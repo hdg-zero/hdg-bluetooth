@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Bluetooth
+GenericName=Gestionnaire Bluetooth
+Comment=Connecter et gérer les appareils Bluetooth
+Comment[en]=Connect and manage Bluetooth devices
+Exec=hdg-bluetooth ui
+Icon=hdg-bluetooth
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=bluetooth;casque;clavier;souris;enceinte;headset;speaker;pairing;
+StartupWMClass=hdg-bluetooth
