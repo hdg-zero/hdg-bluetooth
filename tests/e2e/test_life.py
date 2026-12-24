@@ -5,7 +5,7 @@ import contextlib
 import subprocess
 
 import pytest
-from audio import AudioSession
+from session import AudioSession
 from bench import ADAPTER, Agent, BusError, Client, Daemon, Headset, until
 from bumble import avc
 from test_audio import paired, transport

@@ -20,6 +20,8 @@ from bumble.core import (
     BT_HIDP_PROTOCOL_ID,
     BT_HUMAN_INTERFACE_DEVICE_SERVICE,
     BT_L2CAP_PROTOCOL_ID,
+    BT_RFCOMM_PROTOCOL_ID,
+    UUID,
     AdvertisingData,
     PhysicalTransport,
 )
@@ -469,6 +471,127 @@ def hid_record(handle: int) -> list[sdp.ServiceAttribute]:
         0x020E: flag(True),  # protocole de démarrage
     }
     return [sdp.ServiceAttribute(name, value) for name, value in attributes.items()]
+
+
+class Obex:
+    """Échange OBEX minimal, des deux côtés, écrit sans partager de code avec le client testé."""
+
+    CONNECT, PUT, PUT_FINAL, DISCONNECT, CONTINUE, SUCCESS = 0x80, 0x02, 0x82, 0x81, 0x90, 0xA0
+
+    def __init__(self, dlc):
+        self.dlc = dlc
+        self.buffer = b""
+        self.packets: asyncio.Queue = asyncio.Queue()
+        dlc.sink = self._receive
+
+    def _receive(self, data: bytes):
+        self.buffer += data
+        while len(self.buffer) >= 3 and len(self.buffer) >= (length := int.from_bytes(self.buffer[1:3])):
+            packet, self.buffer = self.buffer[:length], self.buffer[length:]
+            self.packets.put_nowait((packet[0], packet[3:]))
+
+    def send(self, code: int, body: bytes = b""):
+        self.dlc.write(bytes([code]) + (len(body) + 3).to_bytes(2) + body)
+
+    async def request(self, code: int, body: bytes = b"") -> int:
+        self.send(code, body)
+        return (await self.packets.get())[0]
+
+    @staticmethod
+    def headers(body: bytes) -> dict[int, bytes]:
+        found: dict[int, bytes] = {}
+        while body:
+            size = {0: 0, 1: 0, 2: 2, 3: 5}[body[0] >> 6] or int.from_bytes(body[1:3])
+            start = 1 if body[0] >> 6 >= 2 else 3
+            found[body[0]] = found.get(body[0], b"") + body[start:size]
+            body = body[size:]
+        return found
+
+    async def serve(self, files: dict[str, bytes], refuse: bool):
+        """Reçoit des fichiers, avec de petits paquets."""
+        name, content = "", b""
+        while True:
+            code, body = await self.packets.get()
+            if code == self.CONNECT:
+                self.send(self.SUCCESS, bytes([0x10, 0]) + (1000).to_bytes(2))
+                continue
+            if code in (self.PUT, self.PUT_FINAL):
+                headers = self.headers(body)
+                if 0x01 in headers:
+                    name, content = headers[0x01].decode("utf-16-be").rstrip("\0"), b""
+                    if refuse:
+                        self.send(0xC3)
+                        continue
+                content += headers.get(0x48, b"") + headers.get(0x49, b"")
+                if code == self.PUT_FINAL:
+                    files[name] = content
+                self.send(self.SUCCESS if code == self.PUT_FINAL else self.CONTINUE)
+                continue
+            self.send(self.SUCCESS)
+
+    async def push(self, name: str, content: bytes, size: int = 500) -> int:
+        """Envoie un fichier et rend la dernière réponse."""
+        assert await self.request(self.CONNECT, bytes([0x10, 0]) + (2000).to_bytes(2)) == self.SUCCESS
+        title = name.encode("utf-16-be") + b"\0\0"
+        header = b"\x01" + (len(title) + 3).to_bytes(2) + title + b"\xC3" + len(content).to_bytes(4)
+        for start in range(0, len(content), size):
+            part = content[start:start + size]
+            last = start + size >= len(content)
+            header += (b"\x49" if last else b"\x48") + (len(part) + 3).to_bytes(2) + part
+            code = await self.request(self.PUT_FINAL if last else self.PUT, header)
+            header = b""
+            if code != self.CONTINUE:
+                return code
+        return code
+
+
+class Phone(Peer):
+    """Téléphone qui échange des fichiers et compare les codes d'appairage."""
+
+    NAME = "Téléphone de test"
+    CLASS = 0x5A020C
+    IO = PairingDelegate.DISPLAY_OUTPUT_AND_YES_NO_INPUT
+    CHANNEL = 12
+
+    def __init__(self, air: Air, refuse: bool = False):
+        super().__init__(air)
+        self.refuse = refuse
+        self.files: dict[str, bytes] = {}
+
+    def prepare(self):
+        rfcomm.Server(self.device).listen(self._opened, self.CHANNEL)
+        element = sdp.DataElement
+        stack = [
+            element.sequence([element.uuid(BT_L2CAP_PROTOCOL_ID)]),
+            element.sequence([element.uuid(BT_RFCOMM_PROTOCOL_ID), element.unsigned_integer_8(self.CHANNEL)]),
+            element.sequence([element.uuid(UUID.from_16_bits(0x0008))]),
+        ]
+        self.device.sdp_service_records = {0x10005: [
+            sdp.ServiceAttribute(sdp.SDP_SERVICE_RECORD_HANDLE_ATTRIBUTE_ID, element.unsigned_integer_32(0x10005)),
+            sdp.ServiceAttribute(
+                sdp.SDP_SERVICE_CLASS_ID_LIST_ATTRIBUTE_ID, element.sequence([element.uuid(UUID.from_16_bits(0x1105))])
+            ),
+            sdp.ServiceAttribute(sdp.SDP_PROTOCOL_DESCRIPTOR_LIST_ATTRIBUTE_ID, element.sequence(stack)),
+            sdp.ServiceAttribute(
+                sdp.SDP_BROWSE_GROUP_LIST_ATTRIBUTE_ID, element.sequence([element.uuid(sdp.SDP_PUBLIC_BROWSE_ROOT)])
+            ),
+        ]}
+
+    def _opened(self, dlc):
+        self.task = asyncio.create_task(Obex(dlc).serve(self.files, self.refuse))
+
+    async def push(self, name: str, content: bytes) -> int:
+        """Envoie un fichier à l'ordinateur."""
+        connection = self.connections[0] if self.connections else await self.call_host()
+        uuid = UUID.from_16_bits(0x1105)
+        channel = await rfcomm.find_rfcomm_channel_with_uuid(connection, uuid)
+        assert channel, "service d'envoi non déclaré"
+        client = rfcomm.Client(connection)
+        multiplexer = await client.start()
+        dlc = await multiplexer.open_dlc(channel)
+        result = await Obex(dlc).push(name, content)
+        await multiplexer.disconnect()
+        return result
 
 
 class Keyboard(Peer):

@@ -1,4 +1,4 @@
-"""Session audio réelle : PipeWire et WirePlumber, sans matériel son."""
+"""Session d'utilisateur, avec PipeWire et WirePlumber réels mais sans matériel son."""
 
 from __future__ import annotations
 
@@ -18,33 +18,58 @@ monitor.bluez.properties = { bluez5.enable-sbc-xq = true }
 """
 
 
-class AudioSession:
+class Session:
+    """Session d'un utilisateur : bus, dossiers et programmes."""
+
     def __init__(self):
-        self.root = Path(tempfile.mkdtemp(prefix="audio"))
+        self.root = Path(tempfile.mkdtemp(prefix="session"))
         self.processes: list[subprocess.Popen] = []
         self.environment = {
             **os.environ,
+            "HOME": str(self.root),
             "XDG_RUNTIME_DIR": str(self.root),
             "XDG_CONFIG_HOME": str(self.root / "config"),
             "XDG_STATE_HOME": str(self.root / "state"),
             "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root}/bus",
-            "PIPEWIRE_DEBUG": "3",
-            "WIREPLUMBER_DEBUG": "3,spa.bluez5*:4",
         }
 
-    def _run(self, *command: str):
-        log = open(OUT / f"{command[0]}.log", "a")
+    def run(self, *command: str):
+        log = open(OUT / f"{Path(command[0]).name}.log", "a")
         self.processes.append(subprocess.Popen(command, env=self.environment, stdout=log, stderr=log))
 
+    async def start(self) -> Session:
+        self.run("dbus-daemon", "--session", "--nofork", f"--address=unix:path={self.root}/bus")
+        await until((self.root / "bus").exists, "bus de session")
+        return self
+
+    async def output(self, *command: str) -> str:
+        process = await asyncio.create_subprocess_exec(
+            *command, env=self.environment, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        out, error = await process.communicate()
+        if process.returncode:
+            raise RuntimeError(f"{command} : {error.decode()}")
+        return out.decode()
+
+    def close(self):
+        for process in reversed(self.processes):
+            process.terminate()
+        for process in self.processes:
+            process.wait()
+
+
+class AudioSession(Session):
+    """Session avec le son."""
+
     async def start(self) -> AudioSession:
+        self.environment |= {"PIPEWIRE_DEBUG": "3", "WIREPLUMBER_DEBUG": "3,spa.bluez5*:4"}
         settings = self.root / "config/wireplumber/wireplumber.conf.d"
         settings.mkdir(parents=True)
         (settings / "test.conf").write_text(WIREPLUMBER)
-        self._run("dbus-daemon", "--session", "--nofork", f"--address=unix:path={self.root}/bus")
-        await until((self.root / "bus").exists, "bus de session")
-        self._run("pipewire")
+        await super().start()
+        self.run("pipewire")
         await until((self.root / "pipewire-0").exists, "PipeWire")
-        self._run("wireplumber")
+        self.run("wireplumber")
         return self
 
     def restart(self, name: str):
@@ -54,15 +79,7 @@ class AudioSession:
                 process.kill()
                 process.wait()
                 self.processes.remove(process)
-        self._run(name)
-
-    async def output(self, *command: str) -> str:
-        process = await asyncio.create_subprocess_exec(
-            *command, env=self.environment, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        out, error = await process.communicate()
-        assert process.returncode == 0, f"{command} : {error.decode()}"
-        return out.decode()
+        self.run(name)
 
     async def objects(self, kind: str) -> list[dict]:
         dump = json.loads(await self.output("pw-dump") or "[]")
@@ -88,9 +105,3 @@ class AudioSession:
         sound.write_bytes(bytes(int(48000 * 4 * seconds)))
         await self.output("pw-cat", "--playback", "--raw", "--rate=48000", "--channels=2", "--format=s16",
                           f"--target={target}", str(sound))
-
-    def close(self):
-        for process in reversed(self.processes):
-            process.terminate()
-        for process in self.processes:
-            process.wait()

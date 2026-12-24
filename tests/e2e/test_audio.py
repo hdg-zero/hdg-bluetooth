@@ -3,7 +3,7 @@
 import asyncio
 
 import pytest
-from audio import AudioSession
+from session import AudioSession
 from bench import Headset, until
 
 
