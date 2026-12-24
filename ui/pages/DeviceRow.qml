@@ -37,7 +37,7 @@ AbstractButton {
 
     focusPolicy: Qt.NoFocus
     hoverEnabled: true
-    leftPadding: Theme.spacingMd
+    leftPadding: Theme.spacingLg
     rightPadding: Theme.spacingMd
     onClicked: opened()
     Accessible.name: device.name
@@ -45,14 +45,13 @@ AbstractButton {
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
 
-    background: Rectangle {
-        radius: Theme.radiusMedium
-        color: root.pressed ? Theme.active : root.hovered ? Theme.hover : "transparent"
+    background: Card {
+        color: root.pressed || root.hovered ? Theme.hover : Theme.card
+        border.color: root.selected ? Theme.accent : root.hovered ? Theme.borderStrong : Theme.borderSubtle
 
-        SelectionLens {
+        ActiveMark {
             anchors.fill: parent
-            radius: Theme.radiusMedium
-            shown: root.device.connected || root.selected
+            shown: root.device.connected
         }
 
         Behavior on color { ColorAnimation { duration: Theme.animDurationFast; easing.type: Theme.easingType } }
@@ -64,7 +63,7 @@ AbstractButton {
         Glyph {
             size: 22
             text: Glyphs.kinds[root.device.kind]
-            color: root.device.connected ? Theme.accent : root.device.blocked ? Theme.textDisabled : Theme.textSecondary
+            color: root.device.connected ? Theme.accent : root.device.blocked ? Theme.textMuted : Theme.textSecondary
         }
 
         ColumnLayout {
@@ -76,7 +75,7 @@ AbstractButton {
                 text: root.device.name
                 font.pixelSize: Theme.fontSizeRegular
                 font.weight: Font.Medium
-                color: root.device.blocked ? Theme.textDisabled : Theme.textPrimary
+                color: root.device.blocked ? Theme.textMuted : Theme.textPrimary
             }
             UiText {
                 id: status
@@ -93,15 +92,16 @@ AbstractButton {
         // Batterie, ou force du signal d'un appareil à portée.
         RowLayout {
             visible: root.device.battery !== null && root.device.connected
-            spacing: 2
+            spacing: Theme.spacingXs
 
-            Glyph {
-                size: 13
-                text: Glyphs.battery(root.device.battery ?? 0)
-                color: (root.device.battery ?? 100) <= 15 ? Theme.danger : Theme.textSecondary
+            UsageBar {
+                ratio: (root.device.battery ?? 0) / 100
+                tint: (root.device.battery ?? 100) <= 15 ? Theme.danger : Theme.accent
             }
             UiText {
-                secondary: true
+                Layout.minimumWidth: 34
+                horizontalAlignment: Text.AlignRight
+                color: (root.device.battery ?? 100) <= 15 ? Theme.danger : Theme.textSecondary
                 font.pixelSize: Theme.fontSizeTiny
                 font.features: ({ tnum: 1 })
                 text: qsTr("%1 %").arg(root.device.battery ?? 0)
@@ -117,7 +117,7 @@ AbstractButton {
             visible: root.busyText !== ""
             Layout.rightMargin: 7
         }
-        PillButton {
+        ActionButton {
             visible: root.busyText === "" && !root.device.blocked
                 && (root.hovered || root.selected || !root.device.connected)
             focusPolicy: Qt.NoFocus

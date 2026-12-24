@@ -36,7 +36,7 @@ hdg-bluetooth remplace `bluetoothd` **et** l'application de gestion (Overskride,
 - **Reconnexion automatique** : après une coupure, un réveil ou un redémarrage. Une déconnexion demandée est respectée.
 - **Reprise des appairages de BlueZ** au premier démarrage : rien à appairer de nouveau.
 - **Contrôleur figé** : détecté et réinitialisé, sans redémarrer la machine.
-- **Interface au clavier comme à la souris**, dans le style « Verre noir » de [hdg-hyprland](https://github.com/hdg-zero/hdg-hyprland).
+- **Interface au clavier comme à la souris**, dans le style « Noir mat » de [hdg-disk](https://github.com/hdg-zero/hdg-disk).
 - **`hdg-bluetooth doctor`** : dit ce qui empêche le Bluetooth de fonctionner, avec la commande qui le corrige.
 
 ## Installation

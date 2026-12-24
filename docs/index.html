@@ -6,14 +6,14 @@
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Documentation interactive de hdg-bluetooth : carte du système, scénarios pas à pas, diagnostic guidé et commandes.">
 <title>hdg-bluetooth : documentation interactive</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect x='8' y='8' width='112' height='112' rx='30' fill='%23141a20'/%3E%3Cpath d='M43 45 85 83 64 102V26l21 19-42 38' fill='none' stroke='%239fb6c6' stroke-width='8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect x='24' y='24' width='464' height='464' rx='120' fill='%23000' stroke='%232b333a' stroke-width='8'/%3E%3Cpath d='M 256 292 V 402 L 348 329 L 287 281 M 164 183 L 225 231 M 164 329 L 225 281' fill='none' stroke='%233c464f' stroke-width='38'/%3E%3Cpath d='M 256 220 V 110 L 348 183 L 287 231' fill='none' stroke='%239fb6c6' stroke-width='38'/%3E%3Ccircle cx='256' cy='256' r='24' fill='%23eef1f4'/%3E%3C/svg%3E">
 <style>
 /* Palette de ui/theme/Theme.qml. */
 :root {
-  --ground: #0d1116; --plate: #141a21; --raised: #1b232c;
-  --text: #eef1f4; --muted: #a3abb3; --accent: #9fb6c6; --ink: #0a0e11;
+  --ground: #000; --plate: #080a0c; --raised: #0c1013; --hover: #11171c;
+  --text: #eef1f4; --muted: #9aa6b0; --accent: #9fb6c6; --ink: #0a0e11;
   --danger: #e8928c; --warning: #e2bd8f; --success: #9fcbb0;
-  --edge: rgb(255 255 255 / .1); --edge-strong: rgb(255 255 255 / .28);
+  --edge: #1b2126; --edge-strong: #3c464f;
   --mono: "JetBrains Mono", "JetBrainsMono Nerd Font", ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
@@ -32,7 +32,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 header { position: sticky; top: 0; z-index: 2; background: var(--ground); border-bottom: 1px solid var(--edge); }
 header .wrap { display: flex; align-items: center; gap: 1.5rem; min-height: 3.75rem; }
-header .name { font-weight: 600; color: var(--text); text-decoration: none; margin-right: auto; }
+header .name { display: flex; align-items: center; gap: .6rem; font-weight: 600; color: var(--text); text-decoration: none; margin-right: auto; }
 header nav { display: flex; gap: 1.25rem; overflow-x: auto; }
 header nav a { color: var(--muted); text-decoration: none; white-space: nowrap; padding: .5rem 0; }
 header nav a:hover { color: var(--text); }
@@ -42,7 +42,7 @@ header nav a:hover { color: var(--text); }
 .hero p { color: var(--muted); font-size: 1.08rem; }
 .hero pre { margin: .5rem 0 0; }
 .shot { display: grid; gap: 1rem; justify-items: center; }
-.shot img { width: 100%; height: auto; aspect-ratio: 880 / 1360; border-radius: 14px; display: block; }
+.shot img { width: 100%; height: auto; aspect-ratio: 880 / 1360; border-radius: 14px; border: 1px solid var(--edge); display: block; }
 section { padding: 3.5rem 0; border-top: 1px solid var(--edge); display: grid; gap: 1.5rem; }
 section > p { color: var(--muted); }
 
@@ -51,21 +51,21 @@ pre { background: var(--plate); border: 1px solid var(--edge); border-radius: 12
 /* Choix exclusifs : captures et scénarios. */
 .choices { display: flex; flex-wrap: wrap; gap: .4rem; }
 .choices button { padding: .45rem .95rem; border-radius: 99px; color: var(--muted); border: 1px solid transparent; transition: background .15s, color .15s; }
-.choices button:hover { color: var(--text); background: rgb(255 255 255 / .06); }
-.choices button[aria-pressed=true] { color: var(--text); background: rgb(255 255 255 / .13); border-color: var(--edge-strong); }
+.choices button:hover { color: var(--text); background: var(--hover); }
+.choices button[aria-pressed=true] { color: var(--text); background: rgb(159 182 198 / .22); border-color: var(--accent); }
 .shot .choices { justify-content: center; }
 .shot .choices button { padding: .3rem .7rem; font-size: .88rem; }
 
-.map { background: var(--plate); border: 1px solid var(--edge); border-radius: 18px; overflow: hidden; }
+.map { background: var(--plate); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; }
 .map svg { display: block; width: 100%; height: auto; }
-.link { stroke: rgb(255 255 255 / .16); stroke-width: 1.5; fill: none; }
+.link { stroke: var(--edge-strong); stroke-width: 1.5; fill: none; }
 .link.sound { stroke-dasharray: 5 6; }
 .link.on { stroke: var(--accent); stroke-width: 3; }
 .pulse { fill: var(--accent); }
 .node { cursor: pointer; }
 .node rect { fill: var(--raised); stroke: var(--edge-strong); stroke-width: 1; transition: fill .2s; }
 .node text { fill: var(--text); font-size: 15px; font-weight: 500; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.node:hover rect { fill: #26313c; }
+.node:hover rect { fill: var(--hover); }
 .node.on rect { fill: var(--accent); stroke: var(--accent); }
 .node.on text { fill: var(--ink); }
 .node:focus { outline: none; }
@@ -75,10 +75,10 @@ pre { background: var(--plate); border: 1px solid var(--edge); border-radius: 12
 .told .count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .88rem; }
 .steps { grid-row: 1 / span 3; grid-column: 2; display: flex; gap: .5rem; }
 .step { width: 2.75rem; height: 2.75rem; border-radius: 50%; border: 1px solid var(--edge-strong); font-size: 1.1rem; }
-.step:hover:not(:disabled) { background: rgb(255 255 255 / .1); }
+.step:hover:not(:disabled) { background: var(--hover); }
 .step:disabled { opacity: .3; cursor: default; }
 
-.triage { background: var(--plate); border: 1px solid var(--edge); border-radius: 18px; padding: 1.75rem; display: grid; gap: 1.1rem; min-height: 17rem; align-content: start; }
+.triage { background: var(--plate); border: 1px solid var(--edge); border-radius: 14px; padding: 1.75rem; display: grid; gap: 1.1rem; min-height: 17rem; align-content: start; }
 .triage p { color: var(--muted); }
 .answers { display: grid; gap: .5rem; justify-items: start; }
 .answers button { text-align: left; padding: .7rem 1.1rem; border-radius: 12px; background: var(--raised); border: 1px solid var(--edge); }
@@ -100,7 +100,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 @media (max-width: 760px) {
   .hero { grid-template-columns: 1fr; padding: 2.5rem 0 3rem; }
   .shot { max-width: 300px; margin-inline: auto; }
-  header .name { display: none; }
+  header .name { font-size: 0; gap: 0; }
   .node text { font-size: 13px; }
   .told { grid-template-columns: 1fr; padding: 1.1rem 1.15rem 1.25rem; min-height: 16rem; align-content: start; }
   .steps { grid-row: auto; grid-column: auto; margin-top: .75rem; }
@@ -120,7 +120,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 
 <header>
   <div class="wrap">
-    <a class="name" href="#top">hdg-bluetooth</a>
+    <a class="name" href="#top"><svg viewBox="0 0 512 512" width="28" height="28" aria-hidden="true"><rect x="24" y="24" width="464" height="464" rx="120" fill="#000000" stroke="#2b333a" stroke-width="8"/><path d="M 256 292 V 402 L 348 329 L 287 281 M 164 183 L 225 231 M 164 329 L 225 281" fill="none" stroke="#3c464f" stroke-width="38"/><path d="M 256 220 V 110 L 348 183 L 287 231" fill="none" stroke="#9fb6c6" stroke-width="38"/><circle cx="256" cy="256" r="24" fill="#eef1f4"/></svg>hdg-bluetooth</a>
     <nav aria-label="Sections">
       <a href="#carte">Fonctionnement</a>
       <a href="#diagnostic">Diagnostic</a>

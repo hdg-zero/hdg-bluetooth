@@ -79,12 +79,10 @@ hl.window_rule({
     match = { class = "^hdg-bluetooth$" },
     float = true,
     center = true,
-    -- Lève l'exclusion « no-blur-windows » : le fond en verre a besoin du flou.
-    no_blur = false,
 })
 ```
 
-Placer la règle après `no-blur-windows`. Sans flou dans le compositeur, `HDG_BLUETOOTH_OPAQUE=1` donne un fond plein.
+La fenêtre est noire et opaque, comme celle de hdg-disk. `HDG_BLUETOOTH_GLASS=1` rend son fond translucide ; ajouter alors `no_blur = false` à la règle et la placer après `no-blur-windows`.
 
 Une barre qui utilise `Quickshell.Bluetooth` continue de fonctionner : elle parle à `org.bluez`, que le démon présente.
 

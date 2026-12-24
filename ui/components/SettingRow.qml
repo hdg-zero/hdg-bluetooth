@@ -32,7 +32,7 @@ RowLayout {
         }
     }
 
-    GlassSwitch {
+    Toggle {
         Layout.alignment: Qt.AlignVCenter
         checked: root.checked
         Accessible.name: root.title
