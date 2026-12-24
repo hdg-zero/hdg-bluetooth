@@ -1,0 +1,33 @@
+#!/bin/busybox sh
+# Configure l'invité avant systemd : une cible réduite, le bus système et la commande de test.
+root="$1"
+units="$root/etc/systemd/system"
+bb=/bin/busybox
+$bb mkdir -p "$units"
+
+echo hdg-e2e >"$root/etc/hostname"
+$bb cat >"$units/hdg-e2e.target" <<'EOF'
+[Unit]
+Description=Tests de bout en bout de hdg-bluetooth
+Requires=basic.target dbus.socket hdg-e2e.service
+Wants=systemd-logind.service systemd-udevd.service
+After=basic.target
+AllowIsolate=yes
+EOF
+$bb cat >"$units/hdg-e2e.service" <<'EOF'
+[Unit]
+After=basic.target dbus.socket systemd-logind.service
+[Service]
+Type=oneshot
+StandardOutput=journal+console
+StandardError=journal+console
+ExecStart=/bin/bash /work/tests/e2e/vm/guest-run
+ExecStopPost=/usr/bin/systemctl poweroff --force
+EOF
+# Services inutiles aux tests, coûteux sous émulation.
+for unit in systemd-firstboot systemd-homed systemd-userdbd systemd-networkd systemd-resolved \
+    systemd-timesyncd systemd-journal-flush systemd-update-done ldconfig systemd-sysusers \
+    systemd-journal-catalog-update systemd-hwdb-update systemd-tpm2-setup systemd-tpm2-setup-early \
+    systemd-boot-random-seed systemd-pcrmachine systemd-binfmt; do
+    $bb ln -sf /dev/null "$units/$unit.service"
+done

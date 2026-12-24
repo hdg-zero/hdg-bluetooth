@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/proto", "crates/daemon", "crates/client"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/hdg-zero/hdg-bluetooth"
+authors = ["hdg-zero"]
+
+[workspace.dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
+clap_complete = "4.6.12"
+futures-util = { version = "0.3.34", default-features = false, features = ["alloc"] }
+libc = "0.2.192"
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "process", "rt", "signal", "sync", "time"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "fmt"] }
+zbus = { version = "6.8.0", default-features = false, features = ["tokio"] }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

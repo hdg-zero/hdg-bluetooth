@@ -1,0 +1,25 @@
+#!/bin/busybox sh
+# Monte la racine Arch en 9p sous un overlay tmpfs, puis passe la main à systemd.
+bb=/bin/busybox
+$bb mkdir -p /proc /sys /dev /ro /rw /new
+$bb mount -t proc proc /proc
+$bb mount -t sysfs sysfs /sys
+$bb mount -t devtmpfs dev /dev
+while read -r name; do
+    $bb insmod "/mod/$name.ko"
+done </mod/order
+
+opts=trans=virtio,version=9p2000.L,msize=512000
+$bb mount -t 9p -o "ro,cache=loose,$opts" root /ro || exec $bb sh
+$bb mount -t tmpfs -o mode=755 tmpfs /rw
+$bb mkdir -p /rw/up /rw/work
+$bb mount -t overlay -o lowerdir=/ro,upperdir=/rw/up,workdir=/rw/work overlay /new
+$bb mkdir -p /new/work /new/out
+$bb mount -t 9p -o "ro,cache=loose,$opts" repo /new/work
+$bb mount -t 9p -o "$opts" out /new/out
+
+/new/work/tests/e2e/vm/configure-guest /new 2>/dev/null || $bb sh /new/work/tests/e2e/vm/configure-guest /new
+
+$bb umount /proc /sys
+$bb mount --move /dev /new/dev
+exec $bb switch_root /new /usr/lib/systemd/systemd

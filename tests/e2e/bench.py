@@ -1,0 +1,509 @@
+"""Banc d'essai : contrôleurs virtuels, démon sous test, client D-Bus et appareils simulés.
+
+`btvirt` crée une vraie interface hci0 dans le noyau et relie les appareils simulés par Bumble au même « air ».
+Le démon parle donc au noyau exactement comme avec une puce réelle.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from bumble import a2dp, avc, avdtp, avrcp, hci, hfp, hid, rfcomm
+from bumble.core import AdvertisingData, PhysicalTransport
+from bumble.device import Device, DeviceConfiguration
+from bumble.gatt import (
+    GATT_BATTERY_LEVEL_CHARACTERISTIC,
+    GATT_BATTERY_SERVICE,
+    GATT_HID_INFORMATION_CHARACTERISTIC,
+    GATT_HUMAN_INTERFACE_DEVICE_SERVICE,
+    GATT_REPORT_CHARACTERISTIC,
+    GATT_REPORT_MAP_CHARACTERISTIC,
+    GATT_REPORT_REFERENCE_DESCRIPTOR,
+    Characteristic,
+    CharacteristicValue,
+    Descriptor,
+    Service,
+)
+from bumble.keys import JsonKeyStore
+from bumble.pairing import PairingConfig, PairingDelegate
+from bumble.transport import open_transport
+from dbus_fast import BusType, Message, MessageType, Variant
+from dbus_fast.aio import MessageBus
+from dbus_fast.service import ServiceInterface, method
+
+BLUEZ = "org.bluez"
+ADAPTER = "/org/bluez/hci0"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+DAEMON = os.environ.get("HDG_DAEMON", "/work/target/debug/hdg-bluetoothd")
+OUT = Path(os.environ.get("HDG_OUT", "/out"))
+# Sous émulation, sans KVM, tout est dix fois plus lent.
+PATIENCE = 60
+
+
+class BusError(Exception):
+    def __init__(self, name: str, text: str):
+        super().__init__(f"{name}: {text}")
+        self.name = name
+
+
+async def until(condition, what: str, limit: float = PATIENCE):
+    """Attend qu'une condition, synchrone ou non, rende une valeur vraie."""
+    deadline = time.monotonic() + limit
+    while True:
+        value = condition()
+        if asyncio.iscoroutine(value):
+            value = await value
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError(f"délai dépassé : {what}")
+        await asyncio.sleep(0.05)
+
+
+class Air:
+    """Émulateur radio partagé par tous les tests."""
+
+    def __init__(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="air"))
+        self.log = open(OUT / "btvirt.log", "w")
+        self.process = subprocess.Popen(
+            ["btvirt", "-l1", f"-s{self.dir}"], stdout=self.log, stderr=subprocess.STDOUT
+        )
+        self.socket = self.dir / "bt-server-bredrle"
+        deadline = time.monotonic() + PATIENCE
+        while not (self.socket.exists() and Path("/sys/class/bluetooth/hci0").exists()):
+            assert time.monotonic() < deadline, "btvirt n'a pas démarré"
+            time.sleep(0.1)
+
+    def close(self):
+        self.process.terminate()
+        self.process.wait()
+
+
+class Client:
+    """Client D-Bus qui tient à jour les objets du démon."""
+
+    def __init__(self, bus: MessageBus):
+        self.bus = bus
+        self.objects: dict[str, dict[str, dict]] = {}
+        self.signals: list[tuple[str, str, dict]] = []
+
+    @classmethod
+    async def connect(cls) -> Client:
+        bus = await MessageBus(bus_type=BusType.SYSTEM, negotiate_unix_fd=True).connect()
+        client = cls(bus)
+        bus.add_message_handler(client._on_message)
+        for rule in (f"type='signal',sender='{BLUEZ}'",):
+            await client._bus_call("AddMatch", "s", [rule])
+        return client
+
+    async def _bus_call(self, member, signature, body):
+        name = "org.freedesktop.DBus"
+        return await self.bus.call(
+            Message(destination=name, path="/org/freedesktop/DBus", interface=name, member=member,
+                    signature=signature, body=body)
+        )
+
+    async def load(self):
+        objects = await self.call("/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+        self.objects = {
+            path: {name: {k: v.value for k, v in props.items()} for name, props in interfaces.items()}
+            for path, interfaces in objects.items()
+        }
+
+    def _on_message(self, message: Message):
+        if message.message_type is not MessageType.SIGNAL or not message.path:
+            return
+        if message.member == "InterfacesAdded":
+            path, interfaces = message.body
+            known = self.objects.setdefault(path, {})
+            for name, props in interfaces.items():
+                known[name] = {k: v.value for k, v in props.items()}
+        elif message.member == "InterfacesRemoved":
+            path, names = message.body
+            for name in names:
+                self.objects.get(path, {}).pop(name, None)
+            if not self.objects.get(path):
+                self.objects.pop(path, None)
+        elif message.member == "PropertiesChanged":
+            name, changed, invalidated = message.body
+            props = self.objects.setdefault(message.path, {}).setdefault(name, {})
+            changed = {k: v.value for k, v in changed.items()}
+            props.update(changed)
+            for key in invalidated:
+                props.pop(key, None)
+            self.signals.append((message.path, name, changed))
+
+    async def call(self, path, interface, member, signature="", *body, limit=PATIENCE * 2):
+        message = Message(destination=BLUEZ, path=path, interface=interface, member=member,
+                          signature=signature, body=list(body))
+        reply = await asyncio.wait_for(self.bus.call(message), limit)
+        if reply.message_type is MessageType.ERROR:
+            raise BusError(reply.error_name, reply.body[0] if reply.body else "")
+        return reply.body[0] if len(reply.body) == 1 else reply.body
+
+    async def set(self, path, interface, name, signature, value):
+        await self.call(path, PROPERTIES, "Set", "ssv", f"{BLUEZ}.{interface}", name, Variant(signature, value))
+
+    def props(self, path, interface="Device1") -> dict:
+        return self.objects.get(path, {}).get(f"{BLUEZ}.{interface}", {})
+
+    def path_of(self, address: str) -> str | None:
+        """Chemin de l'appareil qui a cette adresse."""
+        for path, interfaces in self.objects.items():
+            if interfaces.get(f"{BLUEZ}.Device1", {}).get("Address") == address.upper():
+                return path
+        return None
+
+    def children(self, path: str, interface: str) -> list[str]:
+        return sorted(p for p, i in self.objects.items() if p.startswith(f"{path}/") and f"{BLUEZ}.{interface}" in i)
+
+    async def discover(self, address: str) -> str:
+        await self.call(ADAPTER, f"{BLUEZ}.Adapter1", "StartDiscovery")
+        try:
+            return await until(lambda: self.path_of(address), f"appareil {address} trouvé")
+        finally:
+            await self.call(ADAPTER, f"{BLUEZ}.Adapter1", "StopDiscovery")
+
+    async def device(self, path: str, member: str):
+        return await self.call(path, f"{BLUEZ}.Device1", member)
+
+
+class Daemon:
+    """Démon sous test, avec son dossier d'état."""
+
+    def __init__(self, *options: str, state: Path | None = None):
+        self.state = state or Path(tempfile.mkdtemp(prefix="hdg-state"))
+        self.options = options
+        self.process: asyncio.subprocess.Process | None = None
+
+    async def start(self) -> Client:
+        with open(OUT / "daemon.log", "a") as log:
+            environment = {**os.environ, "RUST_LOG": "debug", "RUST_BACKTRACE": "1"}
+            self.process = await asyncio.create_subprocess_exec(
+                DAEMON, "--state-dir", str(self.state), "--import-dir", "/nonexistent", *self.options,
+                stdout=log, stderr=log, env=environment,
+            )
+        client = await Client.connect()
+
+        async def ready():
+            assert self.process.returncode is None, "le démon s'est arrêté, voir daemon.log"
+            with contextlib.suppress(BusError):
+                await client.load()
+            return client.props(ADAPTER, "Adapter1").get("Powered")
+
+        await until(ready, "adaptateur sous tension")
+        return client
+
+    async def stop(self) -> int:
+        if self.process.returncode is None:
+            self.process.terminate()
+        return await asyncio.wait_for(self.process.wait(), PATIENCE)
+
+
+class Agent(ServiceInterface):
+    """Agent d'appairage qui note les questions et y répond toujours de la même façon."""
+
+    def __init__(self, passkey: int = 0, pin: str = "1234"):
+        super().__init__("org.bluez.Agent1")
+        self.asked: list[tuple] = []
+        self.passkey, self.pin = passkey, pin
+
+    @method()
+    def Release(self):
+        self.asked.append(("release",))
+
+    @method()
+    def RequestPinCode(self, device: "o") -> "s":
+        self.asked.append(("pin", device))
+        return self.pin
+
+    @method()
+    def DisplayPinCode(self, device: "o", pin: "s"):
+        self.asked.append(("show-pin", device, pin))
+
+    @method()
+    def RequestPasskey(self, device: "o") -> "u":
+        self.asked.append(("passkey", device))
+        return self.passkey
+
+    @method()
+    def DisplayPasskey(self, device: "o", passkey: "u", entered: "q"):
+        self.asked.append(("show-passkey", device, passkey, entered))
+
+    @method()
+    def RequestConfirmation(self, device: "o", passkey: "u"):
+        self.asked.append(("confirm", device, passkey))
+
+    @method()
+    def RequestAuthorization(self, device: "o"):
+        self.asked.append(("authorize", device))
+
+    @method()
+    def AuthorizeService(self, device: "o", uuid: "s"):
+        self.asked.append(("service", device, uuid))
+
+    @method()
+    def Cancel(self):
+        self.asked.append(("cancel",))
+
+    async def register(self, client: Client, capability: str = "KeyboardDisplay"):
+        client.bus.export("/test/agent", self)
+        manager = (f"/{BLUEZ.replace('.', '/')}", f"{BLUEZ}.AgentManager1")
+        await client.call(*manager, "RegisterAgent", "os", "/test/agent", capability)
+        await client.call(*manager, "RequestDefaultAgent", "o", "/test/agent")
+
+
+class Peer:
+    """Appareil simulé, base commune."""
+
+    NAME = "Appareil"
+    CLASS = 0
+    IO = PairingDelegate.NO_OUTPUT_NO_INPUT
+
+    def __init__(self, air: Air):
+        self.air = air
+        self.device: Device
+        self.transport = None
+        self.store = Path(tempfile.mkdtemp(prefix="peer")) / "keys.json"
+        self.connections = []
+
+    def config(self) -> DeviceConfiguration:
+        return DeviceConfiguration(
+            name=self.NAME, class_of_device=self.CLASS, classic_enabled=True, le_enabled=False,
+            irk=os.urandom(16), io_capability=self.IO,
+        )
+
+    async def start(self):
+        self.transport = await open_transport(f"unix:{self.air.socket}")
+        self.device = Device.from_config_with_hci(self.config(), self.transport.source, self.transport.sink)
+        self.device.keystore = JsonKeyStore(None, str(self.store))
+        self.device.pairing_config_factory = lambda _: PairingConfig(
+            sc=True, mitm=self.IO != PairingDelegate.NO_OUTPUT_NO_INPUT, bonding=True, delegate=self.delegate()
+        )
+        self.device.on("connection", self._connected)
+        self.prepare()
+        await self.device.power_on()
+        await self.announce()
+        return self
+
+    def delegate(self):
+        return PairingDelegate(self.IO)
+
+    def _connected(self, connection):
+        self.connections.append(connection)
+        connection.on("disconnection", lambda _: self.connections.remove(connection))
+
+    def prepare(self):
+        """Déclare les services avant la mise sous tension."""
+
+    async def announce(self):
+        await self.device.set_discoverable(True)
+        await self.device.set_connectable(True)
+
+    @property
+    def address(self) -> str:
+        return self.device.public_address.to_string(False)
+
+    async def stop(self):
+        if self.transport:
+            with contextlib.suppress(Exception):
+                await self.device.power_off()
+            await self.transport.close()
+            self.transport = None
+
+    async def vanish(self):
+        """Coupe la radio sans prévenir, comme une batterie vide."""
+        await self.transport.close()
+        self.transport = None
+
+    async def call_host(self, address: str = "00:AA:01:00:00:00"):
+        """L'appareil prend l'initiative de la connexion, avec sa clé."""
+        connection = await self.device.connect(address, transport=PhysicalTransport.BR_EDR)
+        await connection.authenticate()
+        await connection.encrypt()
+        return connection
+
+
+SBC = a2dp.SbcMediaCodecInformation
+
+
+def sbc_capabilities() -> avdtp.MediaCodecCapabilities:
+    return avdtp.MediaCodecCapabilities(
+        media_type=avdtp.AVDTP_AUDIO_MEDIA_TYPE,
+        media_codec_type=a2dp.A2DP_SBC_CODEC_TYPE,
+        media_codec_information=SBC(
+            sampling_frequency=SBC.SamplingFrequency.SF_48000 | SBC.SamplingFrequency.SF_44100,
+            channel_mode=SBC.ChannelMode.JOINT_STEREO | SBC.ChannelMode.STEREO,
+            block_length=SBC.BlockLength.BL_16 | SBC.BlockLength.BL_8,
+            subbands=SBC.Subbands.S_8,
+            allocation_method=SBC.AllocationMethod.LOUDNESS,
+            minimum_bitpool_value=2,
+            maximum_bitpool_value=53,
+        ),
+    )
+
+
+class Volume(avrcp.Delegate):
+    """Casque qui règle son volume."""
+
+    def __init__(self):
+        super().__init__(supported_events=[avrcp.EventId.VOLUME_CHANGED])
+        self.volume = 60
+
+
+class Headset(Peer):
+    """Casque : A2DP, télécommande avec volume absolu, mains libres et batterie."""
+
+    NAME = "Casque de test"
+    CLASS = 0x240404
+    HFP_CHANNEL = 3
+
+    def __init__(self, air: Air, handsfree: bool = True):
+        super().__init__(air)
+        self.handsfree = handsfree
+        self.packets = 0
+        self.volume = Volume()
+        self.remote: avrcp.Protocol | None = None
+        self.hf: hfp.HfProtocol | None = None
+        self.sinks: list = []
+
+    def prepare(self):
+        records = {
+            0x10001: a2dp.make_audio_sink_service_sdp_records(0x10001),
+            0x10002: avrcp.TargetServiceSdpRecord(0x10002).to_service_attributes(),
+            0x10003: avrcp.ControllerServiceSdpRecord(0x10003).to_service_attributes(),
+        }
+        avdtp.Listener.for_device(self.device).on("connection", self._audio)
+        self.remote = avrcp.Protocol(self.volume)
+        self.remote.listen(self.device)
+        if self.handsfree:
+            configuration = hfp.HfConfiguration(
+                supported_hf_features=[hfp.HfFeature.CODEC_NEGOTIATION, hfp.HfFeature.HF_INDICATORS,
+                                       hfp.HfFeature.REMOTE_VOLUME_CONTROL],
+                supported_hf_indicators=[hfp.HfIndicator.BATTERY_LEVEL],
+                supported_audio_codecs=[hfp.AudioCodec.CVSD, hfp.AudioCodec.MSBC],
+            )
+            server = rfcomm.Server(self.device)
+            channel = server.listen(lambda dlc: self._telephony(dlc, configuration), self.HFP_CHANNEL)
+            records[0x10004] = hfp.make_hf_sdp_records(0x10004, channel, configuration)
+        self.device.sdp_service_records = records
+
+    def _audio(self, server):
+        sink = server.add_sink(sbc_capabilities())
+        sink.on("rtp_packet", self._packet)
+        self.sinks.append(sink)
+
+    def _packet(self, _packet):
+        self.packets += 1
+
+    def _telephony(self, dlc, configuration):
+        self.hf = hfp.HfProtocol(dlc, configuration)
+        asyncio.create_task(self.hf.run())
+
+    async def press(self, key: avc.PassThroughFrame.OperationId):
+        for pressed in (True, False):
+            await self.remote.send_key_event(key, pressed)
+
+
+class Keyboard(Peer):
+    """Clavier BR/EDR."""
+
+    NAME = "Clavier de test"
+    CLASS = 0x002540
+
+    def prepare(self):
+        self.hid = hid.Device(self.device)
+        record = hid.DeviceSdpRecord(service_record_handle=0x10002, report_map=hid.DEFAULT_REPORT_MAP)
+        self.device.sdp_service_records = {0x10002: record.to_service_attributes()}
+
+    def type(self, usage: int):
+        """Enfonce puis relâche une touche, désignée par son code HID."""
+        self.hid.send_interrupt_data(bytes([1, 0, 0, usage, 0, 0, 0, 0, 0]))
+        self.hid.send_interrupt_data(bytes([1, 0, 0, 0, 0, 0, 0, 0, 0]))
+
+
+# Huit touches mortes, un octet réservé, six touches et cinq voyants, sous l'identifiant 1.
+LE_KEYBOARD_REPORT_MAP = bytes.fromhex(
+    "05010906a1018501"
+    "050719e029e71500250175019508" "8102"
+    "95017508" "8101"
+    "95067508150025940507190029948100"
+    "95057501050819012905" "9102"
+    "95017503" "9101"
+    "c0"
+)
+
+
+class LeKeyboard(Peer):
+    """Clavier LE (HOGP) avec batterie."""
+
+    NAME = "Clavier LE de test"
+    ADDRESS = "C4:11:22:33:44:55"
+
+    def __init__(self, air: Air):
+        super().__init__(air)
+        self.leds: list[bytes] = []
+
+    def config(self):
+        config = super().config()
+        config.classic_enabled, config.le_enabled = False, True
+        config.address = hci.Address(self.ADDRESS)
+        return config
+
+    def prepare(self):
+        protected = Characteristic.READABLE | Characteristic.Permissions.READ_REQUIRES_ENCRYPTION
+        read = Characteristic.Properties.READ
+
+        def report(kind, properties, value, permissions=protected):
+            reference = Descriptor(GATT_REPORT_REFERENCE_DESCRIPTOR, protected, bytes([1, kind]))
+            return Characteristic(GATT_REPORT_CHARACTERISTIC, properties, permissions, value, [reference])
+
+        self.input = report(1, read | Characteristic.Properties.NOTIFY, bytes(8))
+        output = report(
+            2, read | Characteristic.Properties.WRITE | Characteristic.WRITE_WITHOUT_RESPONSE,
+            CharacteristicValue(read=lambda _: bytes(1), write=lambda _, value: self.leds.append(bytes(value))),
+            protected | Characteristic.WRITEABLE,
+        )
+        self.battery = Characteristic(
+            GATT_BATTERY_LEVEL_CHARACTERISTIC, read | Characteristic.Properties.NOTIFY, Characteristic.READABLE,
+            bytes([87]),
+        )
+        self.device.add_services([
+            Service(GATT_HUMAN_INTERFACE_DEVICE_SERVICE, [
+                Characteristic(GATT_HID_INFORMATION_CHARACTERISTIC, read, protected, bytes([0x11, 1, 0, 3])),
+                Characteristic(GATT_REPORT_MAP_CHARACTERISTIC, read, protected, LE_KEYBOARD_REPORT_MAP),
+                self.input, output,
+            ]),
+            Service(GATT_BATTERY_SERVICE, [self.battery]),
+        ])
+        self.device.advertising_data = bytes(AdvertisingData([
+            (AdvertisingData.FLAGS, bytes([0x06])),
+            (AdvertisingData.COMPLETE_LOCAL_NAME, self.NAME.encode()),
+            (AdvertisingData.INCOMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, bytes(GATT_HUMAN_INTERFACE_DEVICE_SERVICE)),
+            (AdvertisingData.APPEARANCE, (961).to_bytes(2, "little")),
+        ]))
+
+    async def announce(self):
+        await self.device.start_advertising(auto_restart=True)
+
+    @property
+    def address(self) -> str:
+        return self.device.random_address.to_string(False)
+
+    async def type(self, usage: int):
+        for value in (usage, 0):
+            await self.device.notify_subscribers(self.input, bytes([0, 0, value, 0, 0, 0, 0, 0]))
+
+
+def which(program: str) -> str:
+    path = shutil.which(program)
+    assert path, f"{program} introuvable"
+    return path

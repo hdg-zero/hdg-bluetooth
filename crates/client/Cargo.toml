@@ -1,0 +1,4 @@
+[package]
+name = "hdg-bluetooth"
+version.workspace = true
+edition.workspace = true

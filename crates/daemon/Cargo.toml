@@ -1,0 +1,25 @@
+[package]
+name = "hdg-bluetoothd"
+description = "Démon Bluetooth pour Linux, compatible avec l'API D-Bus org.bluez"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hdg-bluetooth-proto = { path = "../proto" }
+anyhow.workspace = true
+futures-util.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
