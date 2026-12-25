@@ -225,7 +225,7 @@ impl Agent {
     }
 
     pub fn device_name(&self, path: &str) -> String {
-        self.bluez.properties(path, bluez::DEVICE).map(|p| get(&p, "Alias")).unwrap_or_default()
+        self.bluez.properties(path, bluez::DEVICE).map(|p| bluez::alias(&p)).unwrap_or_default()
     }
 
     /// Marque l'appareil occupé le temps d'une action.

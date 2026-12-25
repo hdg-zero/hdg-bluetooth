@@ -1,6 +1,6 @@
 //! Données d'annonce (EIR en BR/EDR, AD en LE).
 
-use crate::uuid::Uuid;
+use crate::{text::is_deceptive, uuid::Uuid};
 
 /// Champs utiles d'une annonce.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -85,11 +85,11 @@ impl Eir {
     }
 }
 
-/// Nettoie un nom reçu par radio : zéros finaux et caractères de contrôle retirés.
+/// Nettoie un nom reçu par radio : zéros finaux et caractères trompeurs retirés.
 #[must_use]
 pub fn text(value: &[u8]) -> Option<String> {
     let end = value.iter().position(|b| *b == 0).unwrap_or(value.len());
-    let name: String = String::from_utf8_lossy(&value[..end]).chars().filter(|c| !c.is_control()).collect();
+    let name: String = String::from_utf8_lossy(&value[..end]).chars().filter(|c| !is_deceptive(*c)).collect();
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
@@ -128,6 +128,7 @@ mod tests {
     #[test]
     fn names_are_sanitised() {
         assert_eq!(text(b"Casque\x1b[31m\0abc").as_deref(), Some("Casque[31m"));
+        assert_eq!(text("Casque\u{202E}\u{2028}".as_bytes()).as_deref(), Some("Casque"));
         assert_eq!(text(b"\0\0"), None);
     }
 }

@@ -2,6 +2,7 @@
 
 use anyhow::{Context, anyhow, bail};
 use futures_util::Stream;
+use hdg_bluetooth_proto::eir;
 use ordered_stream::{JoinMultiple, OrderedStreamExt};
 use serde::Serialize;
 use std::{
@@ -37,6 +38,12 @@ pub fn get<T: TryFrom<OwnedVariant> + Default>(properties: &Properties, name: &s
 
 pub fn optional<T: TryFrom<OwnedVariant>>(properties: &Properties, name: &str) -> Option<T> {
     properties.get(name).cloned().and_then(|value| T::try_from(value).ok())
+}
+
+/// Nom affiché d'un appareil. Il vient de la radio et finit dans un terminal ou une fenêtre : `bluetoothd`, que ce client
+/// sait aussi piloter, le rend sans retirer les caractères trompeurs.
+pub fn alias(properties: &Properties) -> String {
+    eir::text(get::<String>(properties, "Alias").as_bytes()).unwrap_or_default()
 }
 
 /// Erreur en clair, sans le nom D-Bus.

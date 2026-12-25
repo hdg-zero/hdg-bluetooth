@@ -3,6 +3,7 @@
 //! Un fichier JSON par appareil. Chaque écriture passe par un fichier temporaire puis un renommage : une coupure
 //! de courant laisse toujours l'ancienne version ou la nouvelle, jamais un fichier tronqué.
 
+use crate::device::Bearer;
 use hdg_bluetooth_proto::{
     AddrType, BdAddr, Uuid,
     mgmt::{ConnParam, IdentityKey, LinkKey, LongTermKey},
@@ -192,7 +193,15 @@ pub struct DeviceRecord {
 
 impl DeviceRecord {
     pub fn bonded(&self) -> bool {
-        self.link_key.is_some() || !self.long_term_keys.is_empty()
+        self.bonded_on(Bearer::BrEdr) || self.bonded_on(Bearer::Le)
+    }
+
+    /// Les clés d'un transport ne prouvent rien sur l'autre.
+    pub fn bonded_on(&self, bearer: Bearer) -> bool {
+        match bearer {
+            Bearer::BrEdr => self.link_key.is_some(),
+            Bearer::Le => !self.long_term_keys.is_empty(),
+        }
     }
 
     pub fn le_type(&self) -> Option<AddrType> {

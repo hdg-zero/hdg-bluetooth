@@ -1,5 +1,6 @@
 //! Interfaces du noyau. Tout le code `unsafe` du démon se trouve dans ce module.
 
+pub mod hci;
 pub mod hidp;
 pub mod recovery;
 pub mod rfkill;

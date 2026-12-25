@@ -5,7 +5,7 @@ import re
 import struct
 from pathlib import Path
 
-from bench import ADAPTER, Agent, Keyboard, LeKeyboard, until
+from bench import ADAPTER, Agent, Impostor, Keyboard, LeKeyboard, until
 
 EVENT = struct.Struct("llHHi")
 KEY_A, USAGE_A, EV_KEY, EV_LED, LED_CAPSL = 30, 4, 1, 17, 1
@@ -115,6 +115,30 @@ async def test_le_keyboard_after_restart(daemon, client, peers):
     fresh = await daemon.start()
     await until(lambda: fresh.props(path)["ServicesResolved"] and node(keyboard.NAME), "retour du clavier")
     fresh.bus.disconnect()
+
+
+async def test_impostor_cannot_type(client, peers):
+    """Un appareil qui se fait passer pour un clavier appairé ne tape rien, et ne lui prend pas sa place."""
+    keyboard = await peers(LeKeyboard)
+    path = await client.discover(keyboard.address)
+    await client.device(path, "Pair")
+    keys = Keys(await until(lambda: node(keyboard.NAME), "périphérique d'entrée"))
+    await keyboard.leave()
+    await until(lambda: not client.props(path)["Connected"], "clavier éteint")
+
+    impostor = await peers(Impostor, USAGE_A)
+    await until(lambda: impostor.sent and not impostor.connections, "imposteur connecté puis écarté")
+    await impostor.stop()
+    assert not keys.events and client.props(path)["Paired"]
+
+    await keyboard.start()
+
+    async def typed():
+        await keyboard.type(USAGE_A)
+        return (KEY_A, 1) in keys.events
+
+    await until(typed, "le vrai clavier écrit toujours", 60)
+    keys.close()
 
 
 async def test_disconnect_is_respected(client, peers):

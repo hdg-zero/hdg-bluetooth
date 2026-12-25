@@ -63,7 +63,7 @@ pub fn incoming(device: &Rc<Device>) {
     device.tasks.spawn(async move {
         sleep(INCOMING_GRACE).await;
         if me.is_up(Bearer::BrEdr)
-            && me.bonded()
+            && me.bonded_on(Bearer::BrEdr)
             && me.record.borrow().trusted
             && let Err(error) = me.complete_services().await
         {
@@ -84,16 +84,16 @@ pub fn services_added(adapter: &Rc<Adapter>) {
         sleep(SETTLE).await;
         me.completing.set(false);
         for device in me.devices() {
-            if device.is_up(Bearer::BrEdr) && device.bonded() && device.record.borrow().trusted {
+            if device.is_up(Bearer::BrEdr) && device.bonded_on(Bearer::BrEdr) && device.record.borrow().trusted {
                 incoming(&device);
             }
         }
     });
 }
 
-/// L'appareil peut-il ouvrir ce service ? Un appareil de confiance n'est pas soumis à l'utilisateur.
+/// L'appareil peut-il ouvrir ce service, toujours en BR/EDR ? Un appareil de confiance n'est pas soumis à l'utilisateur.
 pub async fn authorize(device: &Rc<Device>, service: Uuid) -> bool {
-    if !device.bonded() || device.record.borrow().blocked {
+    if !device.bonded_on(Bearer::BrEdr) || device.record.borrow().blocked {
         tracing::warn!(addr = %device.addr(), %service, "accès refusé : appareil non appairé");
         return false;
     }

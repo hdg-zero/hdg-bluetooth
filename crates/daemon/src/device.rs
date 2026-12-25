@@ -57,6 +57,8 @@ pub struct Sessions {
     pub gatt: RefCell<Option<Rc<gatt::Session>>>,
     /// Canal HID de contrôle déjà ouvert par l'appareil, en attente du second.
     pub hid_control: RefCell<Option<Socket>>,
+    /// Les canaux HID ouverts par l'appareil sont traités dans l'ordre.
+    pub hid_turn: Mutex<()>,
     /// Clavier ou souris LE, conservé entre deux connexions pour ne pas perdre la première touche.
     pub hogp: RefCell<Vec<gatt::Input>>,
 }
@@ -143,6 +145,10 @@ impl Device {
         self.record.borrow().bonded()
     }
 
+    pub fn bonded_on(&self, bearer: Bearer) -> bool {
+        self.record.borrow().bonded_on(bearer)
+    }
+
     pub fn has_service(&self, service: Uuid) -> bool {
         self.record.borrow().uuids.contains(&service)
     }
@@ -182,6 +188,10 @@ impl Device {
 
     pub fn note_bearer(&self, kind: AddrType) {
         let mut record = self.record.borrow_mut();
+        // Une annonce n'est pas signée : elle ne change pas la nature d'une adresse dont la clé est connue.
+        if kind.is_le() && record.bonded_on(Bearer::Le) {
+            return;
+        }
         match kind {
             AddrType::BrEdr => record.bredr = true,
             AddrType::LePublic => record.le_random = Some(false),
@@ -248,14 +258,20 @@ impl Device {
         self.set("ServicesResolved", resolved);
     }
 
-    pub fn add_uuids(&self, uuids: impl IntoIterator<Item = Uuid>) {
+    /// Ajoute les services encore inconnus. Rend vrai s'il y en avait.
+    pub fn add_uuids(&self, uuids: impl IntoIterator<Item = Uuid>) -> bool {
         let mut record = self.record.borrow_mut();
+        let known = record.uuids.len();
         for uuid in uuids {
             if !record.uuids.contains(&uuid) {
                 record.uuids.push(uuid);
             }
         }
-        record.uuids.sort_unstable();
+        let changed = record.uuids.len() != known;
+        if changed {
+            record.uuids.sort_unstable();
+        }
+        changed
     }
 
     pub fn on_found(self: &Rc<Self>, kind: AddrType, rssi: i8, flags: u32, eir: Eir, listed: bool) {
@@ -287,20 +303,25 @@ impl Device {
 
     /// Retient ce qu'une annonce apprend de l'appareil.
     fn learn(&self, eir: &Eir) {
-        let before = self.record.borrow().clone();
-        {
+        // Une annonce arrive plusieurs fois par seconde et n'apprend presque jamais rien : la comparer sans copie.
+        let changed = {
             let mut record = self.record.borrow_mut();
+            let mut changed = false;
             // Un nom abrégé ne remplace pas un nom complet.
             if let Some(name) = &eir.name
                 && (eir.name_complete || record.name.is_none())
+                && record.name.as_ref() != Some(name)
             {
                 record.name = Some(name.clone());
+                changed = true;
             }
-            record.class = eir.class.filter(|c| *c != 0).or(record.class);
-            record.appearance = eir.appearance.or(record.appearance);
-        }
-        self.add_uuids(eir.uuids.iter().copied());
-        if before != *self.record.borrow() {
+            let class = eir.class.filter(|c| *c != 0).or(record.class);
+            changed |= std::mem::replace(&mut record.class, class) != class;
+            let appearance = eir.appearance.or(record.appearance);
+            changed |= std::mem::replace(&mut record.appearance, appearance) != appearance;
+            changed
+        };
+        if self.add_uuids(eir.uuids.iter().copied()) || changed {
             self.record_changed();
         }
     }
@@ -441,9 +462,9 @@ impl Device {
 
     /// Transmet au noyau ce qu'il doit savoir de l'appareil, hors clés.
     pub async fn sync_with_kernel(&self) {
-        let (bredr, le, blocked, bonded) = {
+        let (bredr, le, blocked) = {
             let record = self.record.borrow();
-            (record.bredr, record.le_type(), record.blocked, record.bonded())
+            (record.bredr, record.le_type(), record.blocked)
         };
         // 1 : accepter ses connexions ; 2 : se connecter dès qu'il s'annonce.
         let bearers = [bredr.then_some((AddrType::BrEdr, 1)), le.map(|kind| (kind, 2))];
@@ -451,7 +472,7 @@ impl Device {
             let peer = (self.addr(), kind);
             let mut result = if blocked {
                 self.adapter.command(op::BLOCK_DEVICE, &param::address(peer)).await
-            } else if bonded {
+            } else if self.bonded_on(kind.into()) {
                 self.adapter.command(op::ADD_DEVICE, &param::address_with(peer, &[action])).await
             } else {
                 continue;

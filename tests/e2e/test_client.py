@@ -188,6 +188,19 @@ async def test_files_both_ways(client, desktop, peers):
     assert not list((session.root / "Downloads").glob(".*"))
 
 
+async def test_file_larger_than_announced(client, desktop, peers):
+    """L'utilisateur accepte une taille : l'appareil ne peut pas en envoyer davantage."""
+    session = await desktop(press="accept")
+    phone = await peers(Phone)
+    path = await client.discover(phone.address)
+    await client.device(path, "Pair")
+    assert await phone.push("photo.jpg", b"x" * 5000, announced=1000) == 0xC3
+    interface = await session.interface()
+    [transfer] = await until(lambda: interface.state.get("transfers"), "transfert")
+    assert transfer["status"] == "failed" and "taille annoncée" in transfer["error"]
+    assert not list((session.root / "Downloads").iterdir())
+
+
 async def test_refused_files(client, desktop, peers):
     session = await desktop(press="refuse")
     phone = await peers(Phone, refuse=True)

@@ -338,8 +338,10 @@ pub async fn send(agent: &Rc<Agent>, device: &str, files: Vec<PathBuf>) -> anyho
 
 async fn open(agent: &Rc<Agent>, device: &str) -> anyhow::Result<Obex> {
     let (sender, receiver) = oneshot::channel();
-    if agent.transfers.expected.borrow_mut().insert(device.to_owned(), sender).is_some() {
-        bail!("un envoi vers cet appareil se prépare déjà");
+    {
+        let mut expected = agent.transfers.expected.borrow_mut();
+        ensure!(!expected.contains_key(device), "un envoi vers cet appareil se prépare déjà");
+        expected.insert(device.to_owned(), sender);
     }
     let service = uuid::OBEX_PUSH.to_string();
     let opened = agent.bluez.call(device, bluez::DEVICE, "ConnectProfile", &service).await;
@@ -443,16 +445,23 @@ async fn receive_file(
     }
     let mut incoming = Incoming::create(&downloads(), &name).await;
     let result = match &mut incoming {
-        Ok(incoming) => progress.unless_cancelled(incoming.fill(link, first, &progress)).await,
+        Ok(incoming) => {
+            let work = async {
+                incoming.fill(link, first, size.into(), &progress).await?;
+                let path = incoming.finish().await?;
+                progress.update(|e| e.saved = Some(path));
+                Ok(())
+            };
+            progress.unless_cancelled(work).await
+        }
         Err(error) => {
             progress.end(Status::Failed, Some(format!("{error:#}")));
             Ok(false)
         }
     };
     match (result, incoming) {
-        (Ok(true), Ok(incoming)) => {
-            let path = incoming.finish().await?;
-            progress.update(|e| e.saved = Some(path.clone()));
+        (Ok(true), _) => {
+            let path = agent.transfers.saved(progress.id)?;
             let shown = path.file_name().map(OsStr::to_string_lossy).unwrap_or_default().into_owned();
             agent.desktop.received(&agent.device_name(device), &shown, path);
             link.write(&Packet::new(status::SUCCESS, vec![])).await.map(|()| true)
@@ -502,12 +511,20 @@ impl Incoming {
         bail!("trop de réceptions inachevées de {name}")
     }
 
-    async fn fill(&mut self, link: &mut Obex, first: Packet, progress: &Progress) -> anyhow::Result<()> {
+    /// Écrit le fichier. `announced` est la taille montrée à l'utilisateur, ou zéro si l'appareil n'en donne pas.
+    async fn fill(
+        &mut self,
+        link: &mut Obex,
+        first: Packet,
+        announced: u64,
+        progress: &Progress,
+    ) -> anyhow::Result<()> {
         let (mut packet, mut done) = (first, 0);
         loop {
             let (data, _) = packet.body();
-            self.file.write_all(&data).await.context("écriture")?;
             done += data.len() as u64;
+            ensure!(announced == 0 || done <= announced, "l'appareil envoie plus que la taille annoncée");
+            self.file.write_all(&data).await.context("écriture")?;
             progress.advance(done);
             if packet.code == op::PUT_FINAL {
                 self.file.flush().await.context("écriture")?;
@@ -523,8 +540,7 @@ impl Incoming {
     }
 
     /// Donne au fichier son nom définitif, sans jamais en remplacer un autre.
-    async fn finish(self) -> anyhow::Result<PathBuf> {
-        drop(self.file);
+    async fn finish(&self) -> anyhow::Result<PathBuf> {
         for attempt in 0..1000 {
             let path = self.dir.join(numbered(&self.name, attempt));
             // Un lien échoue si le nom existe, contrairement à un renommage.

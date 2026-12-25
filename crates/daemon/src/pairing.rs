@@ -8,7 +8,7 @@ use crate::{
     mgmt,
 };
 use hdg_bluetooth_proto::{
-    BdAddr, class,
+    AddrType, BdAddr, class,
     mgmt::{Event, Status, op, param},
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -80,6 +80,7 @@ impl Adapter {
             Event::NewLongTermKey { store, key } => {
                 let device = self.device_or_new(key.addr, key.addr_type);
                 if store {
+                    device.record.borrow_mut().le_random = Some(key.addr_type == AddrType::LeRandom);
                     device.record.borrow_mut().set_long_term_key(&key);
                     device.on_bonded(Bearer::Le);
                 }
@@ -90,7 +91,7 @@ impl Adapter {
                 let device = known.or_else(|| self.device(key.addr));
                 let device = device.unwrap_or_else(|| self.device_or_new(key.addr, key.addr_type));
                 self.rename_device(&device, key.addr);
-                device.note_bearer(key.addr_type);
+                device.record.borrow_mut().le_random = Some(key.addr_type == AddrType::LeRandom);
                 if store {
                     device.record.borrow_mut().identity_key = Some(crate::store::Hex(key.value.to_vec()));
                 }

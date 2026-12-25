@@ -1,6 +1,9 @@
 //! Échange de fichiers OBEX, limité au profil « Object Push ».
 
-use crate::reader::{ParseError, Reader};
+use crate::{
+    reader::{ParseError, Reader},
+    text::is_deceptive,
+};
 
 /// Taille de paquet proposée. RFCOMM découpe ensuite selon son propre MTU.
 pub const PREFERRED_PACKET: u16 = 0x7FFF;
@@ -197,12 +200,12 @@ impl Packet {
     }
 }
 
-/// Réduit un nom reçu à un nom de fichier sûr : ni chemin, ni fichier caché, ni caractère de contrôle.
+/// Réduit un nom reçu à un nom de fichier sûr : ni chemin, ni fichier caché, ni caractère trompeur.
 #[must_use]
 pub fn safe_file_name(name: &str) -> String {
     const MAX_BYTES: usize = 200;
     let base = name.rsplit(['/', '\\']).next().unwrap_or_default();
-    let mut clean: String = base.chars().map(|c| if c.is_control() { '_' } else { c }).collect();
+    let mut clean: String = base.chars().map(|c| if is_deceptive(c) { '_' } else { c }).collect();
     clean = clean.trim().trim_start_matches('.').to_owned();
     if clean.len() > MAX_BYTES {
         // L'extension est conservée : elle décide de l'application qui ouvrira le fichier.
@@ -251,6 +254,7 @@ mod tests {
         assert_eq!(safe_file_name("../../.bashrc"), "bashrc");
         assert_eq!(safe_file_name("C:\\Users\\x\\photo.jpg"), "photo.jpg");
         assert_eq!(safe_file_name("a\nb"), "a_b");
+        assert_eq!(safe_file_name("photo\u{202E}gpj.exe"), "photo_gpj.exe");
         for name in ["", "..", "/", ".", "  "] {
             assert_eq!(safe_file_name(name), "fichier");
         }

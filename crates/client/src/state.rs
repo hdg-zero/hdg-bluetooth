@@ -106,7 +106,7 @@ impl Device {
         let services: Vec<Uuid> =
             get::<Vec<String>>(properties, "UUIDs").iter().filter_map(|u| u.parse().ok()).collect();
         // Le démon rend l'adresse, avec des tirets, quand l'appareil n'a pas de nom.
-        let alias: String = get(properties, "Alias");
+        let alias = bluez::alias(properties);
         let anonymous = alias.is_empty() || alias.replace('-', ":") == address;
         Self {
             name: if anonymous { address.clone() } else { alias },

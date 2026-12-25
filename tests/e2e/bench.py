@@ -240,7 +240,7 @@ class Daemon:
         self.options = options
         self.process: asyncio.subprocess.Process | None = None
 
-    async def start(self) -> Client:
+    async def start(self, powered: bool = True) -> Client:
         with open(OUT / "daemon.log", "a") as log:
             environment = {**os.environ, "RUST_LOG": "debug", "RUST_BACKTRACE": "1"}
             self.process = await asyncio.create_subprocess_exec(
@@ -253,9 +253,9 @@ class Daemon:
             assert self.process.returncode is None, "le démon s'est arrêté, voir daemon.log"
             with contextlib.suppress(BusError):
                 await client.load()
-            return client.props(ADAPTER, "Adapter1").get("Powered")
+            return client.props(ADAPTER, "Adapter1").get("Powered", False) >= powered and ADAPTER in client.objects
 
-        await until(ready, "adaptateur sous tension")
+        await until(ready, "adaptateur prêt")
         return client
 
     async def stop(self) -> int:
@@ -573,11 +573,12 @@ class Obex:
                 continue
             self.send(self.SUCCESS)
 
-    async def push(self, name: str, content: bytes, size: int = 500) -> int:
-        """Envoie un fichier et rend la dernière réponse."""
+    async def push(self, name: str, content: bytes, announced: int | None = None, size: int = 500) -> int:
+        """Envoie un fichier et rend la dernière réponse. `announced` permet de mentir sur sa taille."""
+        length = len(content) if announced is None else announced
         assert await self.request(self.CONNECT, bytes([0x10, 0]) + (2000).to_bytes(2)) == self.SUCCESS
         title = name.encode("utf-16-be") + b"\0\0"
-        header = b"\x01" + (len(title) + 3).to_bytes(2) + title + b"\xC3" + len(content).to_bytes(4)
+        header = b"\x01" + (len(title) + 3).to_bytes(2) + title + b"\xC3" + length.to_bytes(4)
         for start in range(0, len(content), size):
             part = content[start:start + size]
             last = start + size >= len(content)
@@ -624,7 +625,7 @@ class Phone(Peer):
     def _opened(self, dlc):
         self.task = asyncio.create_task(Obex(dlc).serve(self.files, self.refuse))
 
-    async def push(self, name: str, content: bytes) -> int:
+    async def push(self, name: str, content: bytes, announced: int | None = None) -> int:
         """Envoie un fichier à l'ordinateur."""
         connection = self.connections[0] if self.connections else await self.call_host()
         uuid = UUID.from_16_bits(0x1105)
@@ -633,7 +634,7 @@ class Phone(Peer):
         client = rfcomm.Client(connection)
         multiplexer = await client.start()
         dlc = await multiplexer.open_dlc(channel)
-        result = await Obex(dlc).push(name, content)
+        result = await Obex(dlc).push(name, content, announced)
         await multiplexer.disconnect()
         return result
 
@@ -706,6 +707,15 @@ class LeKeyboard(Peer):
     async def announce(self):
         await self.device.start_advertising(auto_restart=True)
 
+    async def leave(self):
+        """S'éteint en raccrochant : l'émulateur ne signale pas la perte d'une liaison LE."""
+        await self.device.stop_advertising()
+        while self.connections:
+            with contextlib.suppress(Exception):
+                await self.connections[0].disconnect()
+            await asyncio.sleep(0.1)
+        await self.stop()
+
     @property
     def address(self) -> str:
         return self.device.random_address.to_string(False)
@@ -713,6 +723,29 @@ class LeKeyboard(Peer):
     async def type(self, usage: int):
         for value in (usage, 0):
             await self.device.notify_subscribers(self.input, bytes([0, 0, value, 0, 0, 0, 0, 0]))
+
+
+class Impostor(LeKeyboard):
+    """Reprend l'adresse et les services d'un clavier connu, sans sa clé, et tape dès la connexion."""
+
+    def __init__(self, air: Air, usage: int):
+        super().__init__(air)
+        self.usage, self.sent = usage, 0
+
+    async def announce(self):
+        await self.device.start_advertising(auto_restart=False)
+
+    def _connected(self, connection):
+        super()._connected(connection)
+        self.task = asyncio.ensure_future(self._inject(connection))
+
+    async def _inject(self, connection):
+        while connection in self.connections:
+            for value in (self.usage, 0):
+                report = bytes([0, 0, value, 0, 0, 0, 0, 0])
+                await self.device.gatt_server.notify_subscriber(connection, self.input, report, force=True)
+            self.sent += 1
+            await asyncio.sleep(0.05)
 
 
 def which(program: str) -> str:

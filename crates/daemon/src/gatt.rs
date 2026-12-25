@@ -6,9 +6,11 @@ use crate::{
     services::connection_error,
     store::{GattCache, Hex, HogpReport, HogpService, Product},
     sys::{
+        hci,
         socket::{ATT_CID, Port, Security, Socket},
         uhid::{Identity, Request, Uhid},
     },
+    tasks::Tasks,
 };
 use hdg_bluetooth_proto::{
     ParseError, Reader, Uuid,
@@ -77,6 +79,8 @@ pub struct Session {
     socket: Socket,
     server: att::Server,
     mtu: Cell<u16>,
+    /// Liaison chiffrée avec la clé d'appairage : l'appareil est bien celui qu'il prétend être.
+    secured: Cell<bool>,
     /// Une requête à la fois, comme l'impose le protocole.
     gate: Mutex<()>,
     reply: RefCell<Option<oneshot::Sender<Vec<u8>>>>,
@@ -85,6 +89,8 @@ pub struct Session {
     ready_changed: Notify,
     /// L'appareil a changé de services.
     stale: Notify,
+    /// Demandes du noyau à transmettre aux périphériques de saisie.
+    inputs: Tasks,
 }
 
 /// Connexion demandée par l'utilisateur.
@@ -125,15 +131,17 @@ pub fn accept(device: &Rc<Device>, socket: Socket) -> Rc<Session> {
         socket,
         server: att::Server::new(&device.adapter_name(), APPEARANCE),
         mtu: Cell::new(att::DEFAULT_MTU),
+        secured: Cell::default(),
         gate: Mutex::default(),
         reply: RefCell::default(),
         ready: Cell::default(),
         ready_changed: Notify::new(),
         stale: Notify::new(),
+        inputs: Tasks::default(),
     });
     let previous = device.sessions.gatt.borrow_mut().replace(session.clone());
     if let Some(previous) = previous {
-        previous.socket.shutdown();
+        previous.close();
     }
     let me = session.clone();
     device.tasks.spawn(async move {
@@ -156,6 +164,7 @@ impl Session {
     pub fn close(&self) {
         self.socket.shutdown();
         self.reply.borrow_mut().take();
+        self.inputs.abort_all();
         self.device.sessions.gatt.borrow_mut().take_if(|s| std::ptr::eq(s.as_ref(), self));
         self.ready_changed.notify_waiters();
     }
@@ -216,9 +225,9 @@ impl Session {
                 Some(&op::ERROR) => {
                     let (_, error) = att::parse_error(&reply)?;
                     let protected = [code::INSUFFICIENT_AUTHENTICATION, code::INSUFFICIENT_ENCRYPTION];
-                    if protected.contains(&error) && self.device.bonded() && !upgraded {
+                    if protected.contains(&error) && self.device.bonded_on(Bearer::Le) && !upgraded {
                         upgraded = true;
-                        self.encrypt();
+                        self.request_encryption();
                         continue;
                     }
                     return Err(Fault::Refused(error));
@@ -228,7 +237,40 @@ impl Session {
         }
     }
 
-    fn encrypt(&self) {
+    /// Attend le chiffrement de la liaison. Un appareil qui a repris l'adresse d'un autre n'a pas sa clé : rien de
+    /// ce qu'il envoie ne doit être cru, et rien ne doit lui être confié.
+    async fn secure(&self) -> Answer<()> {
+        const PAUSE: Duration = Duration::from_millis(20);
+        self.request_encryption();
+        let encrypted = async {
+            while !self.is_secured() {
+                if self.socket.is_hung_up() {
+                    return false;
+                }
+                sleep(PAUSE).await;
+            }
+            true
+        };
+        if timeout(ENCRYPTION_TIMEOUT, encrypted).await.unwrap_or(false) {
+            return Ok(());
+        }
+        tracing::warn!(addr = %self.device.addr(), "liaison LE non chiffrée malgré l'appairage : fermée");
+        self.socket.shutdown();
+        Err(Fault::Lost)
+    }
+
+    fn is_secured(&self) -> bool {
+        if !self.secured.get() && self.device.bonded_on(Bearer::Le) {
+            let encrypted = hci::is_le_encrypted(self.device.adapter.index, self.device.addr());
+            self.secured.set(encrypted.unwrap_or_else(|error| {
+                tracing::error!(%error, "état de la liaison LE");
+                false
+            }));
+        }
+        self.secured.get()
+    }
+
+    fn request_encryption(&self) {
         // Le noyau rend `EINVAL` quand la liaison est déjà assez protégée.
         if let Err(error) = self.socket.set_security(Security::Medium)
             && error.raw_os_error() != Some(libc::EINVAL)
@@ -261,6 +303,9 @@ impl Session {
 
     /// Vie de la session : inventaire, puis fonctions réservées aux appareils appairés.
     async fn serve(&self) -> Answer<()> {
+        if self.device.bonded_on(Bearer::Le) {
+            self.secure().await?;
+        }
         if let Ok(reply) = self.request(att::mtu_request(att::PREFERRED_MTU)).await {
             let theirs = Reader::new(&reply[1..]).u16_le()?;
             self.mtu.set(theirs.clamp(att::DEFAULT_MTU, att::PREFERRED_MTU));
@@ -273,9 +318,9 @@ impl Session {
                     changed.await;
                 }
             }
-            let bonded = self.device.bonded();
+            let bonded = self.device.bonded_on(Bearer::Le);
             if bonded {
-                self.encrypt();
+                self.secure().await?;
             }
             let cached = self.device.record.borrow().gatt.clone().filter(|_| bonded);
             let result = match cached {
@@ -298,7 +343,7 @@ impl Session {
                         break;
                     }
                     () = self.device.changed.notified() => {
-                        if self.device.bonded() != bonded || self.device.pairing.borrow().is_some() {
+                        if self.device.bonded_on(Bearer::Le) != bonded || self.device.pairing.borrow().is_some() {
                             break;
                         }
                     }
@@ -438,7 +483,7 @@ impl Session {
     async fn notifying(&self, start: u16, end: u16, id: u16) -> Answer<Option<(u16, Option<u16>)>> {
         let characteristics = self.characteristics(start, end).await?;
         let Some(position) = characteristics.iter().position(|c| c.uuid.as_u16() == Some(id)) else { return Ok(None) };
-        let last = characteristics.get(position + 1).map_or(end, |next| next.declaration - 1);
+        let last = characteristics.get(position + 1).map_or(end, |next| next.declaration.saturating_sub(1));
         let found = characteristics[position];
         let config = if found.properties & (prop::NOTIFY | prop::INDICATE) != 0 {
             let descriptors = self.descriptors(found.value.saturating_add(1), last).await?;
@@ -459,7 +504,7 @@ impl Session {
                     country = self.read_value(characteristic.value).await?.get(2).copied().unwrap_or(0);
                 }
                 Some(chr::REPORT) => {
-                    let last = characteristics.get(i + 1).map_or(end, |next| next.declaration - 1);
+                    let last = characteristics.get(i + 1).map_or(end, |next| next.declaration.saturating_sub(1));
                     let (mut config, mut reference) = (None, None);
                     for (handle, kind) in self.descriptors(characteristic.value.saturating_add(1), last).await? {
                         match kind.as_u16() {
@@ -529,9 +574,10 @@ impl Session {
         let count = self.device.sessions.hogp.borrow().len();
         let current = self.device.sessions.gatt.borrow().clone();
         let Some(me) = current.filter(|s| std::ptr::eq(s.as_ref(), self)) else { return };
+        self.inputs.abort_all();
         for index in 0..count {
             let me = me.clone();
-            self.device.tasks.spawn(async move { me.serve_input(index).await });
+            self.inputs.spawn(async move { me.serve_input(index).await });
         }
     }
 
@@ -539,12 +585,7 @@ impl Session {
     async fn serve_input(&self, index: usize) {
         let uhid = self.device.sessions.hogp.borrow().get(index).map(|i| i.device.clone());
         let Some(uhid) = uhid else { return };
-        loop {
-            let request = tokio::select! {
-                request = uhid.next() => request,
-                () = self.ended() => return,
-            };
-            let Ok(request) = request else { return };
+        while let Ok(request) = uhid.next().await {
             let find = |kind: u8, id: u8| {
                 let inputs = self.device.sessions.hogp.borrow();
                 let input = inputs.get(index)?;
@@ -584,14 +625,10 @@ impl Session {
         }
     }
 
-    /// La liaison est tombée, ou une autre session a pris le relais.
-    async fn ended(&self) {
-        while self.device.sessions.gatt.borrow().as_ref().is_some_and(|s| std::ptr::eq(s.as_ref(), self)) {
-            self.ready_changed.notified().await;
-        }
-    }
-
     fn on_value(&self, handle: u16, data: &[u8]) {
+        if !self.is_secured() {
+            return tracing::debug!(addr = %self.device.addr(), handle, "valeur reçue en clair, ignorée");
+        }
         for input in self.device.sessions.hogp.borrow().iter() {
             if let Some(report) = input.service.reports.iter().find(|r| r.handle == handle) {
                 if let Err(error) = input.device.input(report.id, data) {
