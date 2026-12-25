@@ -8,6 +8,7 @@ use zbus::{DynamicType, OwnedObjectPath};
 const INTERFACE: &str = "org.bluez.Agent1";
 /// Temps laissé à l'utilisateur. Le noyau abandonne l'appairage après une minute.
 const USER_TIMEOUT: Duration = Duration::from_secs(60);
+const CANCEL_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Capacités d'interaction, avec les valeurs du noyau.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,14 +53,20 @@ impl Agent {
         B: serde::Serialize + DynamicType,
         R: for<'d> serde::Deserialize<'d> + zbus::Type,
     {
-        let reply = bus.call(USER_TIMEOUT, &self.target, INTERFACE, method, body).await.map_err(|error| {
-            tracing::info!(%error, method, "l'agent n'a pas accepté");
-            match error {
-                zbus::Error::MethodError(name, ..) if name.ends_with(".Canceled") => Refusal::Canceled,
-                _ => Refusal::Rejected,
+        let error = match bus.call(USER_TIMEOUT, &self.target, INTERFACE, method, body).await {
+            Ok(reply) => return reply.body().deserialize().map_err(|_| Refusal::Rejected),
+            Err(error) => error,
+        };
+        tracing::info!(%error, method, "l'agent n'a pas accepté");
+        match error {
+            zbus::Error::MethodError(name, ..) if name.ends_with(".Canceled") => Err(Refusal::Canceled),
+            zbus::Error::MethodError(..) => Err(Refusal::Rejected),
+            _ => {
+                // Sans réponse à temps, la question est sans doute encore affichée.
+                let _ = bus.call(CANCEL_TIMEOUT, &self.target, INTERFACE, "Cancel", &()).await;
+                Err(Refusal::Rejected)
             }
-        })?;
-        reply.body().deserialize().map_err(|_| Refusal::Rejected)
+        }
     }
 
     pub async fn request_pin(&self, bus: &bus::Bus, device: &str) -> Result<String, Refusal> {
@@ -99,7 +106,7 @@ impl Agent {
 
     /// La question posée n'a plus lieu d'être.
     pub async fn cancel(&self, bus: &bus::Bus) {
-        let _ = self.call::<_, ()>(bus, "Cancel", &()).await;
+        let _ = bus.call(CANCEL_TIMEOUT, &self.target, INTERFACE, "Cancel", &()).await;
     }
 }
 

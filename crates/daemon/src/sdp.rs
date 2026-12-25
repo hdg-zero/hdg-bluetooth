@@ -109,6 +109,12 @@ impl Database {
 
 /// Lit toutes les fiches d'un appareil.
 pub async fn browse(local: BdAddr, remote: BdAddr) -> io::Result<Vec<Record>> {
+    /// Un appareil qui répond octet par octet respecterait chaque délai, sans jamais finir.
+    const LIMIT: Duration = Duration::from_secs(60);
+    timeout(LIMIT, read_all(local, remote)).await?
+}
+
+async fn read_all(local: BdAddr, remote: BdAddr) -> io::Result<Vec<Record>> {
     let connect = Socket::l2cap(local, (remote, AddrType::BrEdr), Port::Psm(PSM), Security::Low, None);
     let socket = timeout(CONNECT_TIMEOUT, connect).await??;
     let mut transaction = 0;
@@ -127,7 +133,7 @@ async fn query(socket: &Socket, transaction: &mut u16, uuid: Uuid) -> io::Result
     let (imtu, _) = socket.l2cap_mtu()?;
     let (mut data, mut continuation) = (Vec::new(), Vec::new());
     loop {
-        *transaction += 1;
+        *transaction = transaction.wrapping_add(1);
         socket.send(&sdp::search_attribute_request(*transaction, uuid, &continuation)).await?;
         let reply = timeout(REPLY_TIMEOUT, socket.recv(imtu.into())).await??;
         let (body, more) = sdp::parse_search_attribute_response(*transaction, &reply).map_err(invalid)?;

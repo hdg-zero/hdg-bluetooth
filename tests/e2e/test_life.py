@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import subprocess
+from pathlib import Path
 
 import pytest
 from session import AudioSession
@@ -43,6 +44,45 @@ async def test_power_cycle_reconnects(client, audio, peers):
     await until(lambda: not client.props(path)["Connected"], "déconnexion")
     await client.set(ADAPTER, "Adapter1", "Powered", "b", True)
     await transport(client, path)
+
+
+async def test_airplane_mode(client):
+    """Quitter le mode avion rallume le contrôleur ; le demander à l'interface le quitte."""
+    [switch] = Path("/sys/class/bluetooth/hci0").glob("rfkill*/soft")
+
+    def powered():
+        return client.props(ADAPTER, "Adapter1")["Powered"]
+
+    switch.write_text("1")
+    await until(lambda: not powered(), "radio coupée")
+    switch.write_text("0")
+    await until(powered, "contrôleur rallumé")
+
+    switch.write_text("1")
+    await until(lambda: not powered(), "radio coupée")
+    await client.set(ADAPTER, "Adapter1", "Powered", "b", True)
+    assert powered() and switch.read_text().strip() == "0"
+
+    # Éteint par l'utilisateur, il le reste.
+    await client.set(ADAPTER, "Adapter1", "Powered", "b", False)
+    switch.write_text("1")
+    switch.write_text("0")
+    await asyncio.sleep(2)
+    assert not powered()
+
+
+async def test_airplane_mode_at_boot(air, loop):
+    """Le démon ne quitte pas de lui-même le mode avion."""
+    [switch] = Path("/sys/class/bluetooth/hci0").glob("rfkill*/soft")
+    switch.write_text("1")
+    daemon = Daemon()
+    client = await daemon.start(powered=False)
+    await asyncio.sleep(3)
+    assert switch.read_text().strip() == "1" and not client.props(ADAPTER, "Adapter1")["Powered"]
+    switch.write_text("0")
+    await until(lambda: client.props(ADAPTER, "Adapter1")["Powered"], "contrôleur allumé")
+    client.bus.disconnect()
+    assert await daemon.stop() == 0
 
 
 async def test_controller_replugged(air, client, peers):

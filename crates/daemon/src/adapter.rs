@@ -51,6 +51,8 @@ pub struct Adapter {
     changes: Mutex<()>,
     /// L'extinction est en cours : les appareils partent parce qu'on les coupe, pas parce qu'ils le veulent.
     pub closing: Cell<bool>,
+    /// Les réglages de départ sont faits : le contrôleur peut être allumé.
+    configured: Cell<bool>,
     /// Une passe de [`policy::services_added`] est prévue.
     pub completing: Cell<bool>,
     pub tasks: Tasks,
@@ -80,6 +82,7 @@ impl Adapter {
             endpoints: Endpoints::default(),
             changes: Mutex::default(),
             closing: Cell::default(),
+            configured: Cell::default(),
             completing: Cell::default(),
             tasks: Tasks::default(),
         });
@@ -95,11 +98,25 @@ impl Adapter {
         adapter.configure().await?;
         let me = adapter.clone();
         adapter.tasks.spawn(async move { me.run_discovery().await });
-        let wanted = daemon.options.auto_power && adapter.config.borrow().powered;
-        if wanted && let Err(error) = adapter.power(true).await {
-            tracing::error!(index, %error, "mise sous tension impossible");
-        }
+        adapter.configured.set(true);
+        adapter.restore_power().await;
         Ok(())
+    }
+
+    /// Allume le contrôleur si l'utilisateur l'avait laissé allumé.
+    pub async fn restore_power(&self) {
+        let wanted = self.daemon.options.auto_power && self.config.borrow().powered;
+        if wanted
+            && self.configured.get()
+            && let Err(error) = self.power(true, false).await
+        {
+            // Mode avion : le contrôleur s'allumera quand l'utilisateur le quittera.
+            if error.is(Status::RFKILLED) {
+                tracing::info!(index = self.index, "radio coupée, contrôleur laissé éteint");
+            } else {
+                tracing::error!(index = self.index, %error, "mise sous tension impossible");
+            }
+        }
     }
 
     fn publish(&self, info: &ControllerInfo) {
@@ -278,7 +295,8 @@ impl Adapter {
         }
     }
 
-    async fn power(&self, on: bool) -> std::result::Result<(), mgmt::Error> {
+    /// Allume ou éteint le contrôleur. `unblock` lève aussi le mode avion : seul l'utilisateur en décide.
+    async fn power(&self, on: bool, unblock: bool) -> std::result::Result<(), mgmt::Error> {
         let _turn = self.changes.lock().await;
         if self.powered() == on {
             return Ok(());
@@ -287,7 +305,7 @@ impl Adapter {
         let result = self.set(op::SET_POWERED, &[on.into()]).await;
         self.closing.set(false);
         match result {
-            Err(error) if on && error.is(Status::RFKILLED) => {
+            Err(error) if unblock && error.is(Status::RFKILLED) => {
                 match rfkill::unblock(self.index) {
                     Ok(true) => {}
                     Ok(false) => {
@@ -432,7 +450,7 @@ impl Adapter {
     }
 
     pub fn client_left(&self, client: &str) {
-        self.discovery.remove_client(client);
+        self.discovery.forget_client(client);
         self.publish_discovering();
         media::client_left(self, client);
     }
@@ -517,6 +535,7 @@ impl Adapter {
             (INTERFACE, "SetDiscoveryFilter") => {
                 let filter: HashMap<String, OwnedVariant> = call.args()?;
                 self.discovery.set_filter(&call.sender, &bus::Options(filter))?;
+                self.daemon.bus.watch(&call.sender).await;
             }
             (INTERFACE, "GetDiscoveryFilters") => return call.reply(&vec!["Transport"]),
             (INTERFACE, "RemoveDevice") => {
@@ -540,7 +559,7 @@ impl Adapter {
                 let on: bool = v.try_into().map_err(|_| invalid())?;
                 self.config.borrow_mut().powered = on;
                 self.save_config();
-                self.power(on).await.map_err(failed)?;
+                self.power(on, on).await.map_err(failed)?;
             }
             "Discoverable" => {
                 let on: bool = v.try_into().map_err(|_| invalid())?;

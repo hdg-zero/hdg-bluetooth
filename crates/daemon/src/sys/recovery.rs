@@ -55,14 +55,35 @@ impl Handle {
             Self::Usb(path) => {
                 let authorized = path.join("authorized");
                 fs::write(&authorized, "0")?;
+                let back = Restore(Some((authorized, "1")));
                 sleep(PAUSE).await;
-                fs::write(&authorized, "1")
+                back.now()
             }
             Self::Driver { driver, device } => {
                 fs::write(driver.join("unbind"), device)?;
+                let back = Restore(Some((driver.join("bind"), device)));
                 sleep(PAUSE).await;
-                fs::write(driver.join("bind"), device)
+                back.now()
             }
+        }
+    }
+}
+
+/// Rend le contrôleur au système, même si l'arrêt du démon interrompt la réinitialisation.
+struct Restore<'a>(Option<(PathBuf, &'a str)>);
+
+impl Restore<'_> {
+    fn now(mut self) -> io::Result<()> {
+        self.0.take().map_or(Ok(()), |(file, value)| fs::write(file, value))
+    }
+}
+
+impl Drop for Restore<'_> {
+    fn drop(&mut self) {
+        if let Some((file, value)) = self.0.take()
+            && let Err(error) = fs::write(&file, value)
+        {
+            tracing::error!(%error, file = %file.display(), "contrôleur non rendu au système");
         }
     }
 }

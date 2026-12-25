@@ -35,11 +35,11 @@ Singleton {
     // l'erreur est présentée à l'utilisateur.
     function request(method, params, done) {
         const id = ++lastId;
+        pending[id] = done ?? null;
         if (!socket.connected) {
-            root.failed(qsTr("L'agent ne répond pas"));
+            finish(id, qsTr("L'agent ne répond pas"));
             return;
         }
-        pending[id] = done ?? null;
         socket.write(JSON.stringify({ id: id, method: method, params: params ?? undefined }) + "\n");
         socket.flush();
     }
@@ -51,12 +51,16 @@ Singleton {
             root.ready = true;
             return;
         }
-        const done = pending[message.id];
-        delete pending[message.id];
+        finish(message.id, message.error);
+    }
+
+    function finish(id, error) {
+        const done = pending[id];
+        delete pending[id];
         if (done) {
-            done(message.error);
-        } else if (message.error) {
-            root.failed(message.error);
+            done(error);
+        } else if (error) {
+            root.failed(error);
         }
     }
 
@@ -71,6 +75,8 @@ Singleton {
                 root.request("subscribe");
             } else {
                 root.state = root.idle;
+                // Leur réponse ne viendra plus : les commandes en attente rendent la main.
+                Object.keys(root.pending).forEach(id => root.finish(id, qsTr("L'agent s'est arrêté")));
                 retry.start();
             }
         }

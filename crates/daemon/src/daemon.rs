@@ -10,7 +10,7 @@ use crate::{
     mgmt::{self, Mgmt},
     profiles::Profiles,
     sdp::Database,
-    sys::recovery::Handle,
+    sys::{recovery::Handle, rfkill::Switches},
     tasks::Tasks,
 };
 use anyhow::Context;
@@ -59,7 +59,7 @@ pub struct Options {
 
 pub struct Daemon {
     pub bus: Bus,
-    pub mgmt: Mgmt,
+    pub mgmt: Rc<Mgmt>,
     pub options: Options,
     pub agents: Agents,
     pub profiles: Profiles,
@@ -75,7 +75,7 @@ pub struct Daemon {
 }
 
 pub async fn run(options: Options) -> anyhow::Result<()> {
-    let mgmt = Mgmt::open().context("ouverture de la socket de gestion du noyau (CAP_NET_ADMIN)")?;
+    let mgmt = Rc::new(Mgmt::open().context("ouverture de la socket de gestion du noyau (CAP_NET_ADMIN)")?);
     let (bus, incoming) = Bus::connect().await.context("connexion au bus système")?;
     let (mut calls, mut gone, mut outgoing) = incoming.split();
     let daemon = Rc::new(Daemon {
@@ -123,6 +123,8 @@ pub async fn run(options: Options) -> anyhow::Result<()> {
     daemon.revive_silent_controllers();
     let me = daemon.clone();
     daemon.tasks.spawn(async move { me.watchdog().await });
+    let me = daemon.clone();
+    daemon.tasks.spawn(async move { me.follow_radio_switch().await });
 
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -194,6 +196,19 @@ impl Daemon {
         loop {
             notify(NotifyState::Watchdog);
             sleep(limit / 2).await;
+        }
+    }
+
+    /// Mode avion quitté : l'extinction ne venait pas de l'utilisateur de cet adaptateur, il retrouve son état.
+    async fn follow_radio_switch(&self) {
+        let mut switches = match Switches::open() {
+            Ok(switches) => switches,
+            Err(error) => return tracing::debug!(%error, "/dev/rfkill"),
+        };
+        while switches.unblocked().await.is_ok() {
+            for adapter in self.adapters() {
+                adapter.restore_power().await;
+            }
         }
     }
 
@@ -290,14 +305,17 @@ impl Daemon {
     }
 
     async fn reset_all(&self) -> bus::Result<()> {
-        let indexes: Vec<u16> = self.hardware.borrow().keys().copied().collect();
-        if indexes.is_empty() {
-            return Err(Error::not_available("aucun contrôleur"));
-        }
+        // Le matériel d'une clé débranchée reste en mémoire : il n'y a plus rien à réinitialiser.
+        let present = |(index, handle): (&u16, &Handle)| handle.present().then_some(*index);
+        let indexes: Vec<u16> = self.hardware.borrow().iter().filter_map(present).collect();
+        let mut failure = indexes.is_empty().then(|| Error::not_available("aucun contrôleur"));
         for index in indexes {
-            self.reset(index).await?;
+            // Une puce qui refuse ne prive pas les autres de leur réinitialisation.
+            if let Err(error) = self.reset(index).await {
+                failure.get_or_insert(error);
+            }
         }
-        Ok(())
+        failure.map_or(Ok(()), Err)
     }
 
     fn client_left(self: &Rc<Self>, client: &str) {

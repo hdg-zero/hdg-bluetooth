@@ -61,62 +61,48 @@ impl Uhid {
         }
         let file = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open("/dev/uhid")?;
         let device = Self(watch(file, Interest::READABLE)?);
-        device.write(CREATE2, |event| {
-            fill(&mut event[..128], identity.name);
-            fill(&mut event[128..192], "bluetooth");
-            fill(&mut event[192..256], identity.address);
-            event[256..258].copy_from_slice(&(descriptor.len() as u16).to_ne_bytes());
-            event[258..260].copy_from_slice(&BUS_BLUETOOTH.to_ne_bytes());
-            event[260..264].copy_from_slice(&u32::from(identity.vendor).to_ne_bytes());
-            event[264..268].copy_from_slice(&u32::from(identity.product).to_ne_bytes());
-            event[268..272].copy_from_slice(&u32::from(identity.version).to_ne_bytes());
-            event[272..276].copy_from_slice(&u32::from(identity.country).to_ne_bytes());
-            event[276..276 + descriptor.len()].copy_from_slice(descriptor);
-        })?;
+        let (mut name, mut bus, mut address) = ([0; 128], [0; 64], [0; 64]);
+        fill(&mut name, identity.name);
+        fill(&mut bus, "bluetooth");
+        fill(&mut address, identity.address);
+        let numbers = [identity.vendor, identity.product, identity.version, identity.country.into()];
+        let body = [
+            &name[..],
+            &bus,
+            &address,
+            &(descriptor.len() as u16).to_ne_bytes(),
+            &BUS_BLUETOOTH.to_ne_bytes(),
+            &numbers.map(|n| u32::from(n).to_ne_bytes()).concat(),
+            descriptor,
+        ];
+        device.write(CREATE2, &body)?;
         Ok(device)
     }
 
-    fn write(&self, kind: u32, body: impl FnOnce(&mut [u8])) -> io::Result<()> {
-        let mut event = vec![0u8; EVENT_SIZE];
-        event[..4].copy_from_slice(&kind.to_ne_bytes());
-        body(&mut event[4..]);
+    /// Écrit un événement. Le noyau complète de zéros ce qui manque à `struct uhid_event` : une touche n'en copie donc
+    /// pas les quatre mille octets.
+    fn write(&self, kind: u32, body: &[&[u8]]) -> io::Result<()> {
+        let event = [&kind.to_ne_bytes(), body.concat().as_slice()].concat();
         // uhid accepte toute écriture immédiatement : inutile d'attendre.
         self.0.get_ref().write_all(&event)
     }
 
     /// Transmet un rapport d'entrée, précédé de son identifiant s'il n'est pas nul.
     pub fn input(&self, report: u8, data: &[u8]) -> io::Result<()> {
-        self.write(INPUT2, |event| {
-            let prefix = usize::from(report != 0);
-            let len = data.len().min(DATA_MAX - prefix);
-            event[..2].copy_from_slice(&((len + prefix) as u16).to_ne_bytes());
-            event[2] = report;
-            event[2 + prefix..2 + prefix + len].copy_from_slice(&data[..len]);
-        })
+        let data = numbered(report, data);
+        self.write(INPUT2, &[&(data.len() as u16).to_ne_bytes(), &data])
     }
 
     /// Répond à [`Request::Get`] ; `None` signale un échec.
     pub fn reply_get(&self, id: u32, report: u8, data: Option<&[u8]>) -> io::Result<()> {
-        self.write(GET_REPORT_REPLY, |event| {
-            event[..4].copy_from_slice(&id.to_ne_bytes());
-            let Some(data) = data else {
-                event[4..6].copy_from_slice(&(libc::EIO as u16).to_ne_bytes());
-                return;
-            };
-            let prefix = usize::from(report != 0);
-            let len = data.len().min(DATA_MAX - prefix);
-            event[6..8].copy_from_slice(&((len + prefix) as u16).to_ne_bytes());
-            event[8] = report;
-            event[8 + prefix..8 + prefix + len].copy_from_slice(&data[..len]);
-        })
+        let (error, data) = data.map_or((libc::EIO as u16, vec![]), |data| (0, numbered(report, data)));
+        let size = data.len() as u16;
+        self.write(GET_REPORT_REPLY, &[&id.to_ne_bytes(), &error.to_ne_bytes(), &size.to_ne_bytes(), &data])
     }
 
     pub fn reply_set(&self, id: u32, success: bool) -> io::Result<()> {
-        self.write(SET_REPORT_REPLY, |event| {
-            event[..4].copy_from_slice(&id.to_ne_bytes());
-            let error = if success { 0 } else { libc::EIO as u16 };
-            event[4..6].copy_from_slice(&error.to_ne_bytes());
-        })
+        let error = if success { 0 } else { libc::EIO as u16 };
+        self.write(SET_REPORT_REPLY, &[&id.to_ne_bytes(), &error.to_ne_bytes()])
     }
 
     /// Attend la prochaine demande du noyau.
@@ -130,8 +116,15 @@ impl Uhid {
 impl Drop for Uhid {
     fn drop(&mut self) {
         // La fermeture détruirait aussi le périphérique ; la demande explicite évite un délai.
-        let _ = self.write(DESTROY, |_| {});
+        let _ = self.write(DESTROY, &[]);
     }
+}
+
+/// Données d'un rapport, précédées de son identifiant s'il n'est pas nul.
+fn numbered(report: u8, data: &[u8]) -> Vec<u8> {
+    let prefix: &[u8] = if report == 0 { &[] } else { &[report] };
+    let data = &data[..data.len().min(DATA_MAX - prefix.len())];
+    [prefix, data].concat()
 }
 
 fn parse(event: &[u8]) -> Option<Request> {
@@ -159,6 +152,13 @@ fn parse(event: &[u8]) -> Option<Request> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbered_reports() {
+        assert_eq!(numbered(0, &[7, 8]), [7, 8]);
+        assert_eq!(numbered(3, &[7, 8]), [3, 7, 8]);
+        assert_eq!(numbered(3, &[0; 2 * DATA_MAX]).len(), DATA_MAX);
+    }
 
     #[test]
     fn output_report() {

@@ -55,6 +55,12 @@ impl Discovery {
         removed
     }
 
+    /// Le client a quitté le bus.
+    pub fn forget_client(&self, client: &str) {
+        self.filters.borrow_mut().remove(client);
+        self.remove_client(client);
+    }
+
     pub fn set_filter(&self, client: &str, options: &Options) -> Result<()> {
         let kinds = match options.get::<String>("Transport").as_deref() {
             None | Some("auto") => BREDR | LE,

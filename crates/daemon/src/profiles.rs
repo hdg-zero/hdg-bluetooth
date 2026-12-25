@@ -188,6 +188,12 @@ impl Profiles {
         });
         // Enregistrée avant l'appel : une seconde tentative simultanée est ainsi écartée.
         self.connections.borrow_mut().push(connection.clone());
+        // Portée par le démon : la connexion doit être oubliée même si l'appareil disparaît avant elle.
+        let (daemon, watched) = (device.adapter.daemon.clone(), connection.clone());
+        device.adapter.daemon.spawn(async move {
+            hangup.wait().await;
+            daemon.profiles.forget(&watched);
+        });
         let known = device.record.borrow().rfcomm.as_ref().and_then(|s| s.get(&profile.remote).copied());
         let mut properties: HashMap<&str, OwnedVariant> = HashMap::new();
         if let Some(RfcommService { version, features, .. }) = known {
@@ -197,17 +203,12 @@ impl Profiles {
         let body = (object_path(&device.path), theirs, properties);
         let reply = bus.call(CALL_TIMEOUT, &profile.target, INTERFACE, "NewConnection", &body).await;
         if let Err(error) = reply {
+            // Le témoin de fermeture l'oublie aussitôt.
             Socket::shutdown_fd(&connection.fd);
-            self.forget(&connection);
             return Err(Error::failed(format!("refusé par le programme : {error}")));
         }
         tracing::info!(addr = %device.addr(), service = %profile.service, "profil connecté");
         device.set_resolved(true);
-        let daemon = device.adapter.daemon.clone();
-        device.tasks.spawn(async move {
-            hangup.wait().await;
-            daemon.profiles.forget(&connection);
-        });
         Ok(())
     }
 

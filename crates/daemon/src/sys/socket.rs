@@ -310,6 +310,13 @@ impl Socket {
     /// Reçoit un paquet. Une fin de connexion rend une erreur `UnexpectedEof`.
     pub async fn recv(&self, max: usize) -> io::Result<Vec<u8>> {
         let mut buffer = vec![0u8; max];
+        let len = self.recv_into(&mut buffer).await?;
+        buffer.truncate(len);
+        Ok(buffer)
+    }
+
+    /// Même chose dans un tampon déjà alloué ; rend la taille du paquet.
+    pub async fn recv_into(&self, buffer: &mut [u8]) -> io::Result<usize> {
         let len = self
             .0
             .async_io(Interest::READABLE, |fd| {
@@ -321,8 +328,7 @@ impl Socket {
         if len == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        buffer.truncate(len);
-        Ok(buffer)
+        Ok(len)
     }
 
     /// Envoie un paquet entier.
@@ -341,9 +347,9 @@ impl Socket {
     /// Sépare la socket, à confier à un autre processus, d'un témoin de sa fermeture.
     pub fn into_parts(self) -> io::Result<(OwnedFd, Hangup)> {
         let fd = self.0.into_inner();
-        // Un second descripteur, surveillé en lecture seulement : l'envoi de données par l'autre processus ne
-        // réveille pas le démon.
-        let watched = watch(fd.try_clone()?, Interest::READABLE)?;
+        // Un second descripteur, surveillé pour des données urgentes qui n'existent pas en Bluetooth : seule la
+        // fermeture, que le noyau signale toujours, réveille le démon. Le trafic de l'autre processus, jamais.
+        let watched = watch(fd.try_clone()?, Interest::PRIORITY)?;
         Ok((fd, Hangup(watched)))
     }
 
@@ -372,7 +378,7 @@ impl Hangup {
     /// Attend la fermeture, sans consommer les données destinées à l'autre processus.
     pub async fn wait(&self) {
         loop {
-            let Ok(mut guard) = self.0.readable().await else { return };
+            let Ok(mut guard) = self.0.ready(Interest::PRIORITY).await else { return };
             if poll(self.0.as_raw_fd(), 0) & (libc::POLLHUP | libc::POLLERR) != 0 {
                 return;
             }

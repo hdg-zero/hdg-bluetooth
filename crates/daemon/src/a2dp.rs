@@ -446,10 +446,7 @@ impl Session {
         };
         *stream.media.borrow_mut() = Some(Media { fd, imtu, omtu });
         self.media_ready.notify_waiters();
-        // En réception, chaque paquet de son réveillerait le démon : la fermeture est alors signalée par `Close`.
-        if stream.local.role == Role::Source {
-            self.watch(stream, hangup);
-        }
+        self.watch(stream, hangup);
     }
 
     fn watch(self: &Rc<Self>, stream: &Rc<Stream>, hangup: Hangup) {

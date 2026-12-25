@@ -78,6 +78,8 @@ fn start(device: &Rc<Device>, control: &Socket, interrupt: &Socket) -> Result<()
 
 /// L'appareil ouvre lui-même ses canaux : contrôle d'abord, interruption ensuite.
 pub async fn accept(device: Rc<Device>, psm: u16, socket: Socket) {
+    // Tenu pendant la question posée à l'utilisateur : le second canal arrive souvent avant sa réponse.
+    let _turn = device.sessions.hid_turn.lock().await;
     if psm == CONTROL {
         if policy::authorize(&device, uuid::HID).await {
             *device.sessions.hid_control.borrow_mut() = Some(socket);
