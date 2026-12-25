@@ -40,6 +40,7 @@ Un appareil appairé depuis l'ordinateur devient « de confiance » : il se reco
 | Coupure, appareil hors de portée | Rappel après 1, 2, 4… 64 secondes, soit deux minutes en tout |
 | Démarrage, réveil, Bluetooth rallumé | Les appareils connectés avant l'arrêt sont rappelés |
 | Clavier, souris ou appareil LE | Connecté dès qu'il se manifeste, sans limite de temps |
+| Mode avion | Le Bluetooth se coupe, puis se rallume à la sortie s'il l'était. L'allumer dans l'interface quitte le mode avion |
 | Appareil éteint, ou déconnexion demandée d'un côté ou de l'autre | Pas de rappel ; l'appareil peut revenir de lui-même |
 
 ## Réglages

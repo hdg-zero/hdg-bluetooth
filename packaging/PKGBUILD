@@ -1,7 +1,7 @@
 # Maintainer: hdg-zero <hdg-zero@pm.me>
 # Construit le dernier commit du dépôt qui contient ce fichier : « cd packaging && makepkg -si ».
 pkgname=hdg-bluetooth
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Gestionnaire Bluetooth tout-en-un : service compatible org.bluez, ligne de commande et interface'
 arch=(x86_64 aarch64)

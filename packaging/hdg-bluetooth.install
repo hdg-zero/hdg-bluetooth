@@ -11,5 +11,9 @@ MSG
 }
 
 post_upgrade() {
-    echo '==> Redémarrer le service pour utiliser la nouvelle version : sudo systemctl restart hdg-bluetooth'
+    cat <<'MSG'
+==> Redémarrer le service et l'agent pour utiliser la nouvelle version :
+      sudo systemctl restart hdg-bluetooth
+      systemctl --user restart hdg-bluetooth-agent
+MSG
 }

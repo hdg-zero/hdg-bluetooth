@@ -27,7 +27,7 @@
 hdg-bluetooth remplace `bluetoothd` **et** l'application de gestion (Overskride, Blueman…). Son démon parle directement au noyau et présente la même API D-Bus que BlueZ : PipeWire, WirePlumber et `Quickshell.Bluetooth` fonctionnent sans modification.
 
 > [!IMPORTANT]
-> Version 0.1 : éprouvée de bout en bout avec un vrai noyau Arch, mais face à des appareils **simulés**. Elle n'a pas encore tourné avec une puce et des appareils réels. BlueZ peut rester installé, et [revenir en arrière](#revenir-à-bluez) tient en deux commandes. Voir [ce qui a été vérifié et ce qui ne l'a pas été](docs/limites.md).
+> Version 0.1 : éprouvée de bout en bout avec un vrai noyau Arch, mais face à des appareils **simulés**. Elle s'installe et allume une puce réelle, mais n'a pas encore été essayée avec des appareils réels. BlueZ peut rester installé, et [revenir en arrière](#revenir-à-bluez) tient en deux commandes. Voir [ce qui a été vérifié et ce qui ne l'a pas été](docs/limites.md).
 
 ## Fonctionnalités
 
@@ -63,6 +63,15 @@ sudo systemctl disable --now bluetooth
 sudo systemctl enable --now hdg-bluetooth
 systemctl --user enable --now hdg-bluetooth-agent
 hdg-bluetooth doctor
+```
+
+### Mettre à jour
+
+Installer le nouveau paquet de la même façon, puis :
+
+```bash
+sudo systemctl restart hdg-bluetooth
+systemctl --user restart hdg-bluetooth-agent
 ```
 
 ### Revenir à BlueZ

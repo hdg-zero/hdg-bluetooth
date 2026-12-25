@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "hdg-bluetooth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "hdg-bluetooth-proto"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "serde",
@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "hdg-bluetoothd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "futures-util",

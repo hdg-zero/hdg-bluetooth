@@ -9,16 +9,16 @@ Les [essais de bout en bout](developpement.md#essais-de-bout-en-bout) font tourn
 | Appairage | Confirmation, code affiché, appairage entrant, reprise depuis BlueZ 5.88 |
 | Son | Lecture A2DP, volume dans les deux sens, changement de codec, redémarrage de WirePlumber |
 | Téléphonie | Canal HFP et niveau de batterie |
-| Saisie | Clavier BR/EDR et LE, voyants, batterie, reconnexion |
-| Fichiers | Envoi, réception, refus |
-| Robustesse | Contrôleur débranché puis rebranché, extinction, coupures, arrêt de PipeWire |
+| Saisie | Clavier BR/EDR et LE, voyants, batterie, reconnexion, clavier imité par un autre appareil |
+| Fichiers | Envoi, réception, refus, taille mensongère |
+| Robustesse | Contrôleur débranché puis rebranché, extinction, mode avion, coupures, arrêt de PipeWire |
 | Installation | Service systemd confiné, politique D-Bus, aller-retour avec BlueZ, commandes courantes de `bluetoothctl` |
 
 ## Ce qui n'a pas été vérifié
 
-**Aucun essai n'a eu lieu avec une puce ou un appareil réel.** En particulier :
+L'installation et l'allumage de l'adaptateur ont réussi sur une puce réelle. **Aucun essai n'a encore eu lieu avec un appareil réel.** En particulier :
 
-- la radio : portée, interférences, coexistence avec le Wi-Fi, chargement des micrologiciels ;
+- la radio : portée, interférences, coexistence avec le Wi-Fi ;
 - la mise en veille et le réveil de la machine, et le réveil par un clavier ;
 - la réinitialisation d'une puce USB réellement figée ;
 - la voix des appels sur la liaison SCO : seule la signalisation a été éprouvée ;

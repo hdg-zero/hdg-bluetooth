@@ -78,3 +78,4 @@ Le flux refuse une étiquette qui ne correspond pas aux deux versions.
 - Commits en anglais, [Conventional Commits](https://www.conventionalcommits.org/fr/). Documentation, commentaires et messages en français.
 - `unsafe` seulement dans `crates/daemon/src/sys`, avec sa justification.
 - Un défaut corrigé s'accompagne de l'essai qui le révèle.
+- Rien de ce qui vient de la radio n'est cru sur parole : une adresse, un nom, une taille ou un type d'appareil peuvent mentir. Seule une liaison chiffrée avec la clé d'appairage identifie un appareil.

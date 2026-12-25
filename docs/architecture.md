@@ -146,12 +146,39 @@ Les appareils LE suivent un autre chemin : le noyau les guette et les reconnecte
 | Coupure de courant pendant une écriture | Fichier temporaire puis renommage : l'ancienne version ou la nouvelle, jamais un fichier tronqué |
 | Fichier d'appareil illisible | Écarté et signalé, les autres appareils restent |
 | Programme client qui disparaît | Ses recherches, agents, profils et codecs sont retirés |
-| Appareil qui répond n'importe quoi | Lectures et tailles bornées, délai sur chaque échange |
+| Appareil qui répond n'importe quoi, ou sans fin | Lectures et tailles bornées, délai sur chaque échange et sur l'ensemble |
+| Mode avion quitté | L'adaptateur que l'utilisateur avait laissé allumé se rallume |
+| Service arrêté pendant une réinitialisation | Le contrôleur est rendu au système avant la sortie |
 
 ## Sécurité
 
 - **Service confiné** : trois capacités (`NET_ADMIN`, `NET_RAW`, `NET_BIND_SERVICE`), système en lecture seule, aucun accès au réseau IP ni aux dossiers personnels, appels système filtrés. Un essai de bout en bout vérifie que le service fonctionne ainsi, et que `systemd-analyze security` reste sous 3.
 - **Invisible par défaut** : l'ordinateur n'est ni visible ni joignable par un inconnu. La visibilité s'éteint d'elle-même.
+- **Usurpation** : une adresse Bluetooth s'imite, une clé non. Avec un appareil LE appairé, rien n'est échangé avant que le noyau confirme le chiffrement de la liaison (voir ci-dessous). Chaque transport, BR/EDR ou LE, demande sa propre clé, et une annonce radio ne change rien à ce que le démon sait d'une adresse appairée.
 - **Accès** : un appareil non appairé n'ouvre aucun service. Un appareil appairé sans être de confiance demande une autorisation à chaque service, et chaque fichier reçu doit être accepté.
 - **Clés** : `/var/lib/hdg-bluetooth`, lisible par root seulement. Elles n'apparaissent jamais dans le journal.
-- **Fichiers reçus** : le nom proposé est réduit à son dernier élément, jamais d'écrasement, jamais d'ouverture automatique.
+- **Fichiers reçus** : le nom proposé est réduit à son dernier élément, jamais d'écrasement, jamais d'ouverture automatique. L'envoi s'arrête s'il dépasse la taille acceptée par l'utilisateur.
+- **Noms reçus** : sans caractère de contrôle ni inversion du sens de lecture, qui cacherait la véritable extension d'un fichier.
+
+### Reconnexion d'un clavier LE
+
+Le périphérique d'entrée survit aux coupures pour ne pas perdre la première touche. Il ne doit donc écouter que le vrai clavier.
+
+```mermaid
+sequenceDiagram
+    participant K as Appareil
+    participant N as Noyau
+    participant D as hdg-bluetoothd
+    participant E as Périphérique d'entrée
+    K->>N: annonce, avec l'adresse du clavier
+    N->>D: liaison ouverte, en clair
+    K--xD: touche en clair : ignorée
+    D->>N: chiffrer avec la clé d'appairage
+    alt L'appareil a la clé
+        N-->>D: liaison chiffrée
+        K->>D: touche
+        D->>E: rapport de saisie
+    else L'appareil n'a pas la clé
+        N--xK: liaison coupée
+    end
+```
